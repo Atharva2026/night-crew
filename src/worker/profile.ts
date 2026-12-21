@@ -175,10 +175,16 @@ export type WorkerOutcome = {
 /** Runs one worker attempt. Tests inject a fake. */
 export type WorkerRunner = (input: WorkerRunInput) => Promise<WorkerOutcome>;
 
-/** The only host variables a worker sees. Tirion signs in through the local Claude Code CLI; no API keys exist. */
+/**
+ * The only host variables a worker sees. Tirion signs in through the local Claude Code CLI; no API keys exist.
+ * USER is required: without it Tirion reports "This Claude plan is unavailable". LOGNAME and TMPDIR are harmless.
+ * Never add a secret here (no ANTHROPIC_API_KEY, SONAR_TOKEN or GitHub token).
+ */
+export const WORKER_ENV_NAMES = ["PATH", "HOME", "USER", "LOGNAME", "TMPDIR"] as const;
+
 export function workerEnv(source: NodeJS.ProcessEnv = process.env): Record<string, string> {
   const env: Record<string, string> = {};
-  for (const name of ["PATH", "HOME"]) {
+  for (const name of WORKER_ENV_NAMES) {
     const value = source[name];
     if (value !== undefined) env[name] = value;
   }

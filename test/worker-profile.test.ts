@@ -111,8 +111,24 @@ describe("buildWorkerArgs", () => {
 });
 
 describe("workerEnv", () => {
-  it("passes only PATH and HOME", () => {
-    expect(workerEnv({ PATH: "/bin", HOME: "/h", ANTHROPIC_API_KEY: "secret", SONAR_TOKEN: "t" })).toEqual({ PATH: "/bin", HOME: "/h" });
+  it("passes exactly PATH, HOME, USER, LOGNAME and TMPDIR, and no secret", () => {
+    const source = {
+      PATH: "/bin",
+      HOME: "/h",
+      USER: "u",
+      LOGNAME: "l",
+      TMPDIR: "/t",
+      SHELL: "/bin/zsh",
+      ANTHROPIC_API_KEY: "secret",
+      SONAR_TOKEN: "t",
+      GITHUB_TOKEN: "g",
+      GH_TOKEN: "g",
+    };
+    expect(workerEnv(source)).toEqual({ PATH: "/bin", HOME: "/h", USER: "u", LOGNAME: "l", TMPDIR: "/t" });
+    expect(Object.keys(workerEnv(source)).sort()).toEqual(["HOME", "LOGNAME", "PATH", "TMPDIR", "USER"]);
+  });
+
+  it("leaves out a variable the host does not have", () => {
     expect(workerEnv({ PATH: "/bin" })).toEqual({ PATH: "/bin" });
   });
 });
@@ -129,6 +145,7 @@ describe("createSupervisedRunner (real supervisor and sandbox, fake command)", (
 
   it("runs the command in the worktree with only PATH and HOME, reads the answer file and records the session", async () => {
     process.env.NIGHT_CREW_TEST_SECRET = "leak";
+    process.env.USER ||= "night-crew-test";
     const s = setup();
     const outcome = await s.run({ spec: fake, key: "k1", worktree: s.worktree, prompt: "fix it" });
     delete process.env.NIGHT_CREW_TEST_SECRET;
@@ -141,7 +158,8 @@ describe("createSupervisedRunner (real supervisor and sandbox, fake command)", (
     const seen = JSON.parse(outcome.stdout.split("\n")[0]!) as { argv: string[]; env: string[]; cwd: string };
     expect(seen.argv.slice(0, 9)).toEqual(["--cd", s.worktree, "--mode", "build", "--access", "workspace", "--prompt-permission-mode", "allow-and-record", "--prompt"]);
     expect(seen.argv.at(-1)).toBe(answerPath(s.worktree, "k1"));
-    expect(seen.env).toEqual(expect.arrayContaining(["PATH", "HOME"]));
+    expect(seen.env).toEqual(expect.arrayContaining(["PATH", "HOME", "USER"]));
+    expect(seen.env).not.toContain("SONAR_TOKEN");
     expect(seen.env).not.toContain("NIGHT_CREW_TEST_SECRET");
     expect(seen.env).not.toContain("ANTHROPIC_API_KEY");
     expect(seen.cwd.endsWith("k1")).toBe(true);
