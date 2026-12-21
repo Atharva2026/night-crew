@@ -1,4 +1,5 @@
 import { defineWorkflow, inputStep, outputStep, toolStep } from "@future-agi/omega-core";
+import { createFixerTool, type FixerService } from "../agents/fixer.js";
 import { FIXER_TOOL_NAME, createFixerStubTool } from "../agents/fixer-stub.js";
 import { GUIDELINES_TOOL_NAME, createGuidelinesTool } from "../agents/guidelines.js";
 import { createScoutTool, type IssueSource, type ScoutResult } from "../agents/scout.js";
@@ -16,11 +17,13 @@ export type WorkflowDeps = {
   rules: Rules;
   ledger: FileGroupLedger;
   fetch: FetchLike;
+  /** The real Fixer. Without one the workflow runs the dry-run stub, which changes nothing. */
+  fixer?: FixerService;
 };
 
 /**
- * The per-target pipeline: read_guidelines -> scout -> triage -> fixer (stub). Every step is a
- * deterministic tool step. Tool definitions ride on the workflow, so a resumed runner has them.
+ * The per-target pipeline: read_guidelines -> scout -> triage -> fixer (the real one, or the dry-run
+ * stub when none is given). Every step is a tool step. Tool definitions ride on the workflow, so a resumed runner has them.
  */
 export function buildNightShiftWorkflow(deps: WorkflowDeps) {
   const { logger, ctx } = deps;
@@ -54,7 +57,19 @@ export function buildNightShiftWorkflow(deps: WorkflowDeps) {
       };
     },
   });
-  const fixer = createFixerStubTool(logger);
+  const fixStep = deps.fixer
+    ? toolStep("fix", createFixerTool(deps.fixer), { arguments: { target: "{{input.target}}" } })
+    : toolStep("fix", createFixerStubTool(logger), {
+        arguments: {
+          target: "{{input.target}}",
+          groups: "{{nodes.triage.content.groups}}",
+          install: "{{input.install}}",
+          test: "{{input.test}}",
+          lint: "{{input.lint}}",
+          agentsMd: "{{nodes.read_guidelines.content.agentsMd}}",
+          contributingMd: "{{nodes.read_guidelines.content.contributingMd}}",
+        },
+      });
 
   return defineWorkflow({
     id: "night-shift-target",
@@ -66,17 +81,7 @@ export function buildNightShiftWorkflow(deps: WorkflowDeps) {
       toolStep("triage", triage, {
         arguments: { target: "{{input.target}}", projectKey: "{{input.projectKey}}", issues: "{{nodes.scout.content.issues}}" },
       }),
-      toolStep("fix", fixer, {
-        arguments: {
-          target: "{{input.target}}",
-          groups: "{{nodes.triage.content.groups}}",
-          install: "{{input.install}}",
-          test: "{{input.test}}",
-          lint: "{{input.lint}}",
-          agentsMd: "{{nodes.read_guidelines.content.agentsMd}}",
-          contributingMd: "{{nodes.read_guidelines.content.contributingMd}}",
-        },
-      }),
+      fixStep,
       outputStep("final", { inputFrom: "nodes.fix.content" }),
     ],
   });

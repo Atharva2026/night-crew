@@ -18,6 +18,7 @@ function harness(env: Record<string, string> = {}) {
       env: { TARGETS_FILE: join(ROOT, "targets.json"), RULES_FILE: join(ROOT, "rules.json"), ...env },
       io: { out: (l) => out.push(l), err: (l) => err.push(l) },
       fetch: web.fetch,
+      dryRun: true,
       now: () => new Date("2026-12-21T10:00:00Z"),
     });
   return { cwd, out, err, web, run };
@@ -25,8 +26,13 @@ function harness(env: Record<string, string> = {}) {
 
 describe("parseArgs", () => {
   it("parses flags", () => {
-    expect(parseArgs(["shift"])).toEqual({ command: "shift", date: undefined, target: undefined });
-    expect(parseArgs(["shift", "--date", "2026-01-02", "--target", "a/b"])).toEqual({ command: "shift", date: "2026-01-02", target: "a/b" });
+    expect(parseArgs(["shift"])).toEqual({ command: "shift", date: undefined, target: undefined, dryRun: false });
+    expect(parseArgs(["shift", "--date", "2026-01-02", "--target", "a/b", "--dry-run"])).toEqual({
+      command: "shift",
+      date: "2026-01-02",
+      target: "a/b",
+      dryRun: true,
+    });
   });
 
   it.each([[["shift", "--bogus"]], [["shift", "--date"]], [["shift", "--date", "--target"]], [["shift", "--date", "tomorrow"]]])("rejects %j", (argv) => {

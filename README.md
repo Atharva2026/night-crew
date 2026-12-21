@@ -41,7 +41,13 @@ The plan for all of phase 1 is in [`docs/plans/phase1.md`](docs/plans/phase1.md)
 
 - **Checkouts.** One clone per target fork at `workdir/<owner>__<repo>` (`--single-branch --filter=blob:none --no-checkout`, from `https://github.com/<repo>.git`). Before each group the crew fetches the branch and resets the local branch to `origin/<branch>`. The upstream repo is never contacted; a target whose fork equals its upstream is refused.
 - **Worktrees.** One per group at `worktrees/<target>/<idempotency-key>`, on branch `night-crew/<rule-short>/<file-slug>-<short-key>` created from `origin/<branch>`. A worktree is removed (`git worktree remove --force`, then `prune`) as soon as its group reaches a final state, and at startup every worktree whose group is final or not in the ledger is removed.
-- **Still to come:** the Tirion worker, caps and commits, retry and fallback, and `fix-one`.
+- **Worker.** The Fixer runs Tirion (or Claude Code, `CLI_WORKER=claude-code`) as a shell subagent under an Omega `SubagentSupervisor` (sessions in `state/subagents`), in a `LocalSandbox` rooted at the worktree with `inheritEnv: false` and only `PATH` and `HOME` passed. One attempt may take 15 minutes (`WORKER_TIMEOUT_MINUTES`); a runaway is cancelled. The task lists the rule, every issue (file, lines, Sonar message), the limits and the target's trimmed `AGENTS.md` / `CONTRIBUTING.md`, and asks for a last line `RESULT: fixed | could_not_fix — <reason>`.
+- **Caps and commit.** After the worker returns, `git diff --numstat` is checked: at most `maxLinesPerGroup` lines and `maxFilesPerGroup` files, only files that hold the group's issues. A fix within the caps is committed as `fix(sonar): resolve <rule> in <file>` (no trailers) and the group moves to `verifying`, with branch, sha, diff stats, the worker's explanation, and the worker and model that produced it stored in the ledger. Otherwise it goes to `rejected` or `gave_up` with the reason.
+- **Checkpoints.** A group saves `worktree_ready`, `tirion_done` and `committed`; after a kill it resumes at the last one and never runs the worker again once it has an answer.
+- **Usage limits.** Failures like "provider stream failed", "Claude Code stopped before it answered", rate and usage limits are transient: they are not counted against the group, are logged as `waiting_for_model`, and the same step is retried after 1, 5, 15, then every 30 minutes (`WORKER_BACKOFF_MINUTES`). The wait is saved in `state/worker.json` and survives a restart.
+- **Ollama fallback.** After `FALLBACK_AFTER_FAILURES` (2) transient failures in a row, the Fixer switches to Tirion on local Ollama (`gemma4:12b`, 30-minute timeout, same caps) and logs `switched_to_fallback`. While on it, it probes the primary with a tiny prompt every `FALLBACK_PROBE_MINUTES` (30) and switches back when it answers. If `GET <OLLAMA_BASE_URL>/api/tags` fails, the fallback is skipped and the crew keeps waiting. `workers.json` (`WORKERS_FILE`) may override either profile: `{ "primary": {...}, "fallback": {...} | null }`.
+- **Dry run.** `npm run shift -- --dry-run` keeps the old stub: it logs what would be fixed and changes nothing.
+- **Still to come:** `fix-one` and the Verifier.
 
 Notes for the rest of phase 1:
 
@@ -85,6 +91,7 @@ npm run test:coverage   # vitest + v8, writes coverage/lcov.info, fails below 80
   - `WORKDIR_DIR` (default `workdir`): one clone per target, `<owner>__<repo>`.
   - `WORKTREES_DIR` (default `worktrees`): one git worktree per issue group, `<target>/<idempotency-key>`.
   - Both are relative to the repo root like `STATE_DIR`, and gitignored.
+  - Worker: `WORKERS_FILE` (default `workers.json`, optional), `WORKER_TIMEOUT_MINUTES` (15), `WORKER_BACKOFF_MINUTES` (`1,5,15,30`), `FALLBACK_AFTER_FAILURES` (2), `FALLBACK_PROBE_MINUTES` (30). `OLLAMA_BASE_URL` defaults to `http://127.0.0.1:11434`.
 
 ## CI
 

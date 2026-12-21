@@ -13,7 +13,7 @@ const DATE = "2026-12-21";
 function setup(web: ReturnType<typeof fakeWeb>) {
   const { dir, config } = tmpConfig();
   const logger = new RunLogger(config.runsDir);
-  const run = () => runShift({ config, targets, rules, logger, date: DATE, fetch: web.fetch });
+  const run = () => runShift({ config, targets, rules, logger, date: DATE, fetch: web.fetch, dryRun: true });
   return { dir, config, run, ledger: () => new FileGroupLedger(join(config.stateDir, "groups.json")) };
 }
 
@@ -125,7 +125,7 @@ describe("runShift", () => {
       calls.push(args);
       return "";
     };
-    await runShift({ config: s.config, targets, rules, logger: new RunLogger(s.config.runsDir), date: DATE, fetch: web.fetch, git });
+    await runShift({ config: s.config, targets, rules, logger: new RunLogger(s.config.runsDir), date: DATE, fetch: web.fetch, git, dryRun: true });
 
     expect(readdirSync(wt)).toEqual(["flying000000000b"]);
     expect(calls).toEqual([]); // no clone exists, so git is never asked
@@ -142,7 +142,7 @@ describe("runShift", () => {
     const git = async () => {
       throw new Error("git exploded");
     };
-    const summary = await runShift({ config: s.config, targets, rules, logger: new RunLogger(s.config.runsDir), date: DATE, fetch: web.fetch, git });
+    const summary = await runShift({ config: s.config, targets, rules, logger: new RunLogger(s.config.runsDir), date: DATE, fetch: web.fetch, git, dryRun: true });
     expect(summary.outcomes).toHaveLength(2);
     const rows = readJsonl(s.config.runsDir);
     expect(rows.some((r) => r.step === "worktree_prune" && r.outcome === "error")).toBe(true);
@@ -153,7 +153,7 @@ describe("runShift", () => {
     const web = fakeWeb({ issues: { [FABRIC]: [sonarIssue(FABRIC, 1)], [TRANSFORM]: [] } });
     const { config } = tmpConfig();
     const logger = new RunLogger(config.runsDir);
-    const summary = await runShift({ config, targets: [targets[0]!], rules, logger, date: DATE, fetch: web.fetch, maxPasses: 0 });
+    const summary = await runShift({ config, targets: [targets[0]!], rules, logger, date: DATE, fetch: web.fetch, maxPasses: 0, dryRun: true });
     expect(summary.outcomes).toEqual([{ target: "Atharva2026/fabric.js", outcome: "pass_limit", passes: 0, retried: false }]);
   });
 });

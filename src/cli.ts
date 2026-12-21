@@ -3,23 +3,38 @@ import { loadConfig, readEnvFile, type EnvMap } from "./config/env.js";
 import { loadRules } from "./config/rules.js";
 import { loadTargets } from "./config/targets.js";
 import { RunLogger } from "./log/run-logger.js";
-import { runShift, type ShiftSummary } from "./shift.js";
+import { runShift, type ShiftOptions, type ShiftSummary } from "./shift.js";
 import type { FetchLike } from "./sonar/client.js";
 
 export type CliIo = { out: (line: string) => void; err: (line: string) => void };
 
-export type CliOptions = { env?: EnvMap; cwd?: string; io?: CliIo; fetch?: FetchLike; now?: () => Date };
+export type CliOptions = {
+  env?: EnvMap;
+  cwd?: string;
+  io?: CliIo;
+  fetch?: FetchLike;
+  now?: () => Date;
+  /** Same as `--dry-run`. */
+  dryRun?: boolean;
+  /** Seams for the Fixer's git, worker and waiting; tests inject fakes. */
+  shift?: Partial<Pick<ShiftOptions, "git" | "worker" | "sleep">>;
+};
 
-const USAGE = "usage: night-crew shift [--date YYYY-MM-DD] [--target owner/name]";
+const USAGE = "usage: night-crew shift [--date YYYY-MM-DD] [--target owner/name] [--dry-run]";
 
-export function parseArgs(argv: string[]): { command: string | undefined; date: string | undefined; target: string | undefined } {
+export type CliArgs = { command: string | undefined; date: string | undefined; target: string | undefined; dryRun: boolean };
+
+export function parseArgs(argv: string[]): CliArgs {
   const [command, ...rest] = argv;
   let date: string | undefined;
   let target: string | undefined;
+  let dryRun = false;
   for (let i = 0; i < rest.length; i++) {
     const flag = rest[i];
     const value = rest[i + 1];
-    if ((flag === "--date" || flag === "--target") && value !== undefined && !value.startsWith("--")) {
+    if (flag === "--dry-run") {
+      dryRun = true;
+    } else if ((flag === "--date" || flag === "--target") && value !== undefined && !value.startsWith("--")) {
       if (flag === "--date") date = value;
       else target = value;
       i++;
@@ -28,7 +43,7 @@ export function parseArgs(argv: string[]): { command: string | undefined; date: 
     }
   }
   if (date !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error(`--date must be YYYY-MM-DD (got ${date})`);
-  return { command, date, target };
+  return { command, date, target, dryRun };
 }
 
 /**
@@ -71,6 +86,8 @@ export async function runCli(argv: string[], options: CliOptions = {}): Promise<
       logger,
       date,
       ...(options.fetch ? { fetch: options.fetch } : {}),
+      dryRun: args.dryRun || options.dryRun === true,
+      ...options.shift,
     });
     io.out(formatSummary(summary));
     return 0;

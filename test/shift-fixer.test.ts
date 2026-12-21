@@ -1,0 +1,88 @@
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { runCli } from "../src/cli.js";
+import { RunLogger } from "../src/log/run-logger.js";
+import { runShift } from "../src/shift.js";
+import { FileGroupLedger } from "../src/state/ledger.js";
+import type { WorkerRunInput } from "../src/worker/profile.js";
+import { FIXED, LIMITED } from "./fixer-helpers.js";
+import { SHA, fakeGit } from "./git-helpers.js";
+import { ROOT, fakeWeb, readJsonl, rules, sonarIssue, targets, tmpConfig } from "./helpers.js";
+
+const FABRIC = "Atharva2026_fabric.js";
+
+describe("runShift with the real Fixer", () => {
+  it("queues a group, fixes it with the worker in a worktree, commits and stops at verifying", async () => {
+    const web = fakeWeb({ issues: { [FABRIC]: [sonarIssue(FABRIC, 1)] } });
+    const { config } = tmpConfig();
+    const git = fakeGit({ "-c": () => "1\t1\tsrc/file1.ts\n" });
+    const seen: WorkerRunInput[] = [];
+    const summary = await runShift({
+      config,
+      targets: [targets[0]!],
+      rules,
+      logger: new RunLogger(config.runsDir),
+      date: "2026-12-21",
+      fetch: web.fetch,
+      git: git.git,
+      worker: async (input) => {
+        seen.push(input);
+        return FIXED;
+      },
+    });
+
+    expect(summary.outcomes).toEqual([{ target: "Atharva2026/fabric.js", outcome: "drained", passes: 1, retried: false }]);
+    expect(seen).toHaveLength(1);
+    expect(seen[0]!.prompt).toContain("src/file1.ts:10 — issue 1");
+    const [group] = new FileGroupLedger(join(config.stateDir, "groups.json")).list();
+    expect(group).toMatchObject({ state: "verifying", step: "committed", commit: SHA, worker: { id: "primary" } });
+    const steps = readJsonl(config.runsDir).map((r) => `${r.agent}:${r.step}:${r.outcome}`);
+    expect(steps).toEqual(expect.arrayContaining(["fixer:worktree_ready:created", "fixer:tirion_run:ok", "fixer:committed:ok", "shift:target_end:drained"]));
+    expect(steps).not.toContain("fixer:would_fix:dry_run");
+  });
+
+  it("waits out a rate limit through the injected sleep, then finishes the same group", async () => {
+    const web = fakeWeb({ issues: { [FABRIC]: [sonarIssue(FABRIC, 1)] } });
+    const { config } = tmpConfig();
+    const sleeps: number[] = [];
+    let n = 0;
+    await runShift({
+      config: { ...config, workersFile: join(config.stateDir, "none.json"), ollamaBaseUrl: "http://127.0.0.1:1" },
+      targets: [targets[0]!],
+      rules,
+      logger: new RunLogger(config.runsDir),
+      date: "2026-12-21",
+      fetch: web.fetch,
+      git: fakeGit({ "-c": () => "1\t1\tsrc/file1.ts\n" }).git,
+      worker: async () => (n++ === 0 ? LIMITED : FIXED),
+      sleep: async (ms) => void sleeps.push(ms),
+    });
+    expect(sleeps).toHaveLength(1);
+    expect(sleeps[0]).toBeGreaterThan(59_000); // one minute, less the few ms of real clock since it was set
+    expect(sleeps[0]).toBeLessThanOrEqual(60_000);
+    expect(new FileGroupLedger(join(config.stateDir, "groups.json")).list()[0]!.state).toBe("verifying");
+    expect(readJsonl(config.runsDir).some((r) => r.outcome === "waiting_for_model")).toBe(true);
+  });
+
+  it("is wired through the CLI: --dry-run keeps the stub, otherwise the Fixer runs", async () => {
+    const web = fakeWeb({ issues: { [FABRIC]: [sonarIssue(FABRIC, 1)] } });
+    const cwd = mkdtempSync(join(tmpdir(), "nc-cli-fix-"));
+    const git = fakeGit({ "-c": () => "1\t1\tsrc/file1.ts\n" });
+    const io = { out: () => {}, err: () => {} };
+    const common = {
+      cwd,
+      env: { TARGETS_FILE: join(ROOT, "targets.json"), RULES_FILE: join(ROOT, "rules.json") },
+      io,
+      fetch: web.fetch,
+      now: () => new Date("2026-12-21T10:00:00Z"),
+    };
+    expect(await runCli(["shift", "--target", "Atharva2026/fabric.js", "--dry-run"], common)).toBe(0);
+    expect(new FileGroupLedger(join(cwd, "state", "groups.json")).list()[0]!.state).toBe("queued");
+
+    // A finished pass of the same date is reused by design, so the real run takes another date.
+    expect(await runCli(["shift", "--target", "Atharva2026/fabric.js", "--date", "2026-12-22"], { ...common, shift: { git: git.git, worker: async () => FIXED } })).toBe(0);
+    expect(new FileGroupLedger(join(cwd, "state", "groups.json")).list()[0]!.state).toBe("verifying");
+  });
+});

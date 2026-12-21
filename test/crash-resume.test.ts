@@ -30,7 +30,7 @@ it("a killed shift resumes from its last saved step without redoing finished ste
   // Restart in this process: same state dir, fresh fake web that counts calls.
   const config = tmpConfigIn(dir);
   const web = fakeWeb({ issues: {} });
-  const summary = await runShift({ config, targets: [targets[0]!], rules, logger: new RunLogger(config.runsDir), date: "2026-12-21", fetch: web.fetch });
+  const summary = await runShift({ config, targets: [targets[0]!], rules, logger: new RunLogger(config.runsDir), date: "2026-12-21", fetch: web.fetch, dryRun: true });
 
   expect(web.calls.sonar).toEqual([]);
   expect(web.calls.github).toEqual([]);

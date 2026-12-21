@@ -27,6 +27,7 @@ await runShift({
   rules,
   logger: new BlockingLogger(config.runsDir),
   date: "2026-12-21",
+  dryRun: true,
   fetch: async (url, init) => {
     appendFileSync(join(dir, "effects.jsonl"), `${new URL(url).hostname}\n`);
     return inner.fetch(url, init);

@@ -1,4 +1,5 @@
 import { join } from "node:path";
+import { Fixer } from "./agents/fixer.js";
 import type { Config } from "./config/env.js";
 import type { Rules } from "./config/rules.js";
 import { targetSlug, type Target } from "./config/targets.js";
@@ -9,6 +10,8 @@ import { WorktreeManager } from "./git/worktrees.js";
 import { SonarClient, type FetchLike } from "./sonar/client.js";
 import { HealthTracker, type FailureKind } from "./state/health.js";
 import { FileGroupLedger } from "./state/ledger.js";
+import { createSupervisedRunner, resolveWorkers, type WorkerRunner } from "./worker/profile.js";
+import { WorkerStateStore } from "./worker/state.js";
 import { NightShiftRunner, type PassResult } from "./workflow/runner.js";
 
 export type ShiftOptions = {
@@ -25,6 +28,13 @@ export type ShiftOptions = {
   knownTargets?: Target[];
   /** Upper bound on passes per target per shift. */
   maxPasses?: number;
+  /** Log what the Fixer would do and change nothing: no worktrees, no worker, no commits. */
+  dryRun?: boolean;
+  /** Runs one worker attempt. Defaults to the supervised Tirion (or Claude Code) worker; tests inject a fake. */
+  worker?: WorkerRunner;
+  /** Waits for backoff; tests inject one that does not sleep. */
+  sleep?: (ms: number) => Promise<void>;
+  now?: () => number;
 };
 
 export type TargetOutcome = "drained" | "no_progress" | "unhealthy" | "pass_limit";
@@ -63,7 +73,24 @@ export async function runShift(options: ShiftOptions): Promise<ShiftSummary> {
   const health = new HealthTracker(join(config.stateDir, `health-${date}.json`));
   const client = new SonarClient({ baseUrl: config.sonarBaseUrl, organization: config.sonarOrg, token: config.sonarToken, fetch: fetchFn });
   const ctx = { target: "-" };
-  const runner = new NightShiftRunner({ stateDir: config.stateDir, logger, ledger, ctx, source: client, rules, fetch: fetchFn });
+  const fixer = options.dryRun
+    ? undefined
+    : new Fixer({
+        logger,
+        ledger,
+        worktrees,
+        git,
+        runner: options.worker ?? createSupervisedRunner({ stateDir: config.stateDir }),
+        state: new WorkerStateStore(join(config.stateDir, "worker.json")),
+        workers: resolveWorkers(config),
+        rules,
+        fetch: fetchFn,
+        targets: options.knownTargets ?? targets,
+        config,
+        ...(options.sleep ? { sleep: options.sleep } : {}),
+        ...(options.now ? { now: options.now } : {}),
+      });
+  const runner = new NightShiftRunner({ stateDir: config.stateDir, logger, ledger, ctx, source: client, rules, fetch: fetchFn, ...(fixer ? { fixer } : {}) });
   const maxPasses = options.maxPasses ?? 20;
   const outcomes: ShiftSummary["outcomes"] = [];
 
