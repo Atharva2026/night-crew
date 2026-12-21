@@ -128,7 +128,7 @@ export function answerPath(worktree: string, key: string): string {
   return join(dirname(worktree), `${key}.answer.md`);
 }
 
-export type WorkerArgsInput = { worktree: string; prompt: string; answerPath: string };
+export type WorkerArgsInput = { worktree: string; prompt: string; answerPath: string; sessionId?: string | undefined };
 
 /** The command line after the program name. Tirion: `--cd ... --mode build --access workspace ... --prompt <task> -o <answer>`. */
 export function buildWorkerArgs(spec: WorkerSpec, input: WorkerArgsInput): string[] {
@@ -146,6 +146,7 @@ export function buildWorkerArgs(spec: WorkerSpec, input: WorkerArgsInput): strin
     "--prompt-permission-mode",
     "allow-and-record",
     ...spec.extraArgs,
+    ...(input.sessionId === undefined ? [] : ["--session-id", input.sessionId, "--resume-existing"]),
     "--prompt",
     input.prompt,
     "-o",
@@ -161,6 +162,8 @@ export type WorkerRunInput = {
   prompt: string;
   /** Overrides the spec's timeout (the probe uses a short one). */
   timeoutMs?: number;
+  /** Names the worker session of a group, so a later call (a Verifier retry) resumes it. Used by Tirion only. */
+  sessionId?: string;
 };
 
 export type WorkerOutcome = {
@@ -256,7 +259,7 @@ export function createSupervisedRunner(options: { stateDir: string; supervisor?:
       id: `night-crew-${spec.kind}-${spec.id}`,
       name: `night-crew ${spec.kind} ${spec.id}`,
       command,
-      args: buildWorkerArgs(spec, { worktree: input.worktree, prompt: input.prompt, answerPath: out }),
+      args: buildWorkerArgs(spec, { worktree: input.worktree, prompt: input.prompt, answerPath: out, sessionId: input.sessionId }),
       env,
       timeoutMs,
       metadata,

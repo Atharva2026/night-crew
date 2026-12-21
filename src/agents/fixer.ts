@@ -24,10 +24,15 @@ export type FixerOutput = {
   verifying: number;
   rejected: number;
   gaveUp: number;
+  /** Set when the run stopped early because the disk is nearly full. */
+  stopped?: "disk_low";
 };
 
 /** What the workflow needs from a Fixer. */
 export type FixerService = { run(target: string, limit?: number): Promise<FixerOutput> };
+
+/** What `Fixer.retry` reports to the Verifier. */
+export type RetryResult = { ok: true } | { ok: false; reason: string };
 
 /** Thrown by `Fixer.preflight` when no worker answers a tiny prompt. */
 export class PreflightError extends Error {
@@ -49,6 +54,8 @@ export type FixerDeps = {
   fetch: FetchLike;
   targets: readonly Target[];
   config: Pick<Config, "backoffMinutes" | "fallbackAfterFailures" | "fallbackProbeMinutes" | "ollamaBaseUrl">;
+  /** Stops the run before a group when the disk is nearly full. */
+  disk?: { low(step: string): Promise<boolean> };
   /** Waits; tests inject one that records instead of sleeping. */
   sleep?: (ms: number) => Promise<void>;
   now?: () => number;
@@ -77,12 +84,15 @@ const RAW_ERROR_MAX = 2000;
 /** Longest explanation kept in the ledger. */
 const EXPLANATION_MAX = 500;
 
+/** Longest stretch of the full answer kept for the pull request body. */
+const ANSWER_TEXT_MAX = 2500;
+
 const errorText = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
 type Final = "verifying" | "rejected" | "gave_up";
 
 type Attempt = {
-  answer: { result: "fixed" | "could_not_fix"; explanation: string };
+  answer: { result: "fixed" | "could_not_fix"; explanation: string; text: string };
   spec: WorkerSpec;
   usage: TirionUsage;
 } | { failure: string; raw: string; spec: WorkerSpec; usage: TirionUsage };
@@ -129,6 +139,10 @@ export class Fixer implements FixerService {
     const out: FixerOutput = { processed: 0, verifying: 0, rejected: 0, gaveUp: 0 };
     if (work.length > 0) await this.requireIdentity(target);
     for (const group of work) {
+      if (this.deps.disk !== undefined && (await this.deps.disk.low("the Fixer takes the next group"))) {
+        out.stopped = "disk_low";
+        break;
+      }
       const final = await this.processGroup(target, group);
       out.processed++;
       if (final === "verifying") out.verifying++;
@@ -188,7 +202,7 @@ export class Fixer implements FixerService {
       }
       record = ledger.update(key, {
         step: "tirion_done",
-        answer: { result: attempt.answer.result, explanation: attempt.answer.explanation.slice(0, EXPLANATION_MAX) },
+        answer: { result: attempt.answer.result, explanation: attempt.answer.explanation.slice(0, EXPLANATION_MAX), text: attempt.answer.text.slice(-ANSWER_TEXT_MAX) },
         worker: { id: attempt.spec.id, model: attempt.spec.model },
         usage: attempt.usage,
       });
@@ -265,6 +279,64 @@ export class Fixer implements FixerService {
     return undefined;
   }
 
+  /**
+   * The Verifier's second (or third) call: sends the exact reason a check failed to the worker, in the group's own
+   * worktree, resuming the worker session when it has one. The result is amended into the one commit. Each stage is
+   * saved (`retry.stage`), so a restart never runs the worker twice for the same retry. A worker that fails, says
+   * `could_not_fix` or leaves a diff outside the caps ends the retry with a reason; the Verifier then gives up.
+   */
+  async retry(target: Target, key: string): Promise<RetryResult> {
+    const { ledger, git, worktrees } = this.deps;
+    let record = ledger.get(key);
+    if (record?.retry === undefined) throw new Error(`fixer: group ${key} has no retry in flight`);
+    if (record.retry.stage === "failed") return { ok: false, reason: record.retry.failure ?? "the retry failed" };
+    const failRetry = (reason: string): RetryResult => {
+      ledger.update(key, { retry: { reason: record!.retry!.reason, stage: "failed", failure: reason } });
+      return { ok: false, reason };
+    };
+    const path = worktrees.path(target, key);
+    if (record.retry.stage === "pending") {
+      ledger.update(key, { attempts: undefined });
+      const attempt = await this.runWorker(target, ledger.get(key)!, path, { reason: record.retry.reason, attempt: record.retries ?? 1 });
+      rmSync(answerPath(path, key), { force: true });
+      if ("failure" in attempt) {
+        this.log(target, record, { step: "retry_run", outcome: "failed", detail: attempt.failure, worker: attempt.spec.id, model: attempt.spec.model, ...this.usageFields(attempt.usage) });
+        return failRetry(`${WORKER_FAILURE_PREFIX}${attempt.failure}`);
+      }
+      record = ledger.update(key, {
+        retry: { reason: record.retry.reason, stage: "worker_done", answer: { result: attempt.answer.result, explanation: attempt.answer.explanation.slice(0, EXPLANATION_MAX), text: attempt.answer.text.slice(-ANSWER_TEXT_MAX) } },
+        worker: { id: attempt.spec.id, model: attempt.spec.model },
+        usage: attempt.usage,
+      });
+      this.log(target, record, { step: "retry_run", outcome: attempt.answer.result, detail: attempt.answer.explanation, worker: attempt.spec.id, model: attempt.spec.model, ...this.usageFields(attempt.usage) });
+    }
+    const answer = record.retry?.answer;
+    if (answer === undefined || answer.result !== "fixed") {
+      return failRetry(`could not fix on retry: ${answer?.explanation ?? "no answer"}`);
+    }
+    const started = performance.now();
+    await git(["add", "-A"], { cwd: path });
+    const entries = parseNumstat(await git(["-c", "core.quotepath=off", "diff", "--cached", "--numstat", "--no-renames", `origin/${target.branch}`], { cwd: path }));
+    const diff: DiffStats = { files: entries.map((e) => ({ path: e.path, added: e.added, deleted: e.deleted })), lines: entries.reduce((sum, e) => sum + e.added + e.deleted, 0) };
+    const problem = this.capProblem(record, entries, diff);
+    if (problem !== undefined) {
+      await this.cleanWorktree(path);
+      this.log(target, record, { step: "diff_check", outcome: "rejected", durationMs: Math.round(performance.now() - started), detail: `retry: ${problem}` });
+      return failRetry(`the retry left a diff outside the caps: ${problem}`);
+    }
+    await git(["commit", "--amend", "--no-edit", "--no-verify", "--no-gpg-sign"], { cwd: path });
+    const commit = (await git(["rev-parse", "HEAD"], { cwd: path })).trim();
+    record = ledger.update(key, { commit, diff, answer: { result: "fixed", explanation: answer.explanation, ...(answer.text === undefined ? {} : { text: answer.text }) }, retry: undefined, verify: undefined });
+    this.log(target, record, {
+      step: "committed",
+      outcome: "ok",
+      durationMs: Math.round(performance.now() - started),
+      detail: `retry ${record.retries ?? 1}: amended to ${commit.slice(0, 12)} on ${record.branch ?? "?"}`,
+      ...(record.worker === undefined ? {} : { worker: record.worker.id, model: record.worker.model }),
+    });
+    return { ok: true };
+  }
+
   private async finish(target: Target, record: GroupRecord, to: "rejected" | "gave_up", reason: string): Promise<Final> {
     await this.deps.worktrees.finish(this.deps.ledger, target, record.key, to, reason);
     this.log(target, record, { step: "group_final", outcome: to, detail: reason });
@@ -274,7 +346,7 @@ export class Fixer implements FixerService {
   // ---- the worker loop ----------------------------------------------------------------------
 
   /** Runs the worker until it gives a usable answer or fails for good. Transient failures wait and retry here. */
-  private async runWorker(target: Target, record: GroupRecord, path: string): Promise<Attempt> {
+  private async runWorker(target: Target, record: GroupRecord, path: string, retry?: { reason: string; attempt: number }): Promise<Attempt> {
     const { rules } = this.deps;
     const prompt = buildTask({
       repo: target.repo,
@@ -283,19 +355,20 @@ export class Fixer implements FixerService {
       ...(rules.ruleNames?.[record.rule] === undefined ? {} : { ruleName: rules.ruleNames[record.rule] as string }),
       guidelines: readGuidelines(path),
       rules,
+      ...(retry === undefined ? {} : { retry }),
     });
     for (;;) {
       await this.waitUntilReady(target, record, path);
       const spec = this.activeSpec();
       await this.cleanWorktree(path);
-      const outcome = await this.runOnce(spec, record.key, path, prompt);
+      const outcome = await this.runOnce(spec, record.key, path, prompt, undefined, `nc-${record.key}-${spec.id}`);
       const usage = parseTirionUsage(outcome.stderr);
       const base = { step: "tirion_run", durationMs: outcome.durationMs, worker: spec.id, model: spec.model, ...this.usageFields(usage) };
       const parsed = outcome.status === "succeeded" ? parseResult(outcome.answer) : undefined;
       if (parsed !== undefined && parsed.result !== "unknown") {
         this.log(target, record, { ...base, outcome: "ok", detail: `RESULT: ${parsed.result}${parsed.explanation === "" ? "" : ` — ${parsed.explanation}`}` });
         this.recordHealthy();
-        return { answer: { result: parsed.result, explanation: parsed.explanation }, spec, usage };
+        return { answer: { result: parsed.result, explanation: parsed.explanation, text: outcome.answer.trim() }, spec, usage };
       }
       // No RESULT line (or a non-zero exit): an infrastructure failure, never a could_not_fix.
       const evidence = this.failureEvidence(outcome);
@@ -320,10 +393,10 @@ export class Fixer implements FixerService {
   }
 
   /** Runs the worker once; a runner that throws counts as a failed run with the error as its stderr. */
-  private async runOnce(spec: WorkerSpec, key: string, worktree: string, prompt: string, timeoutMs?: number): Promise<WorkerOutcome> {
+  private async runOnce(spec: WorkerSpec, key: string, worktree: string, prompt: string, timeoutMs?: number, sessionId?: string): Promise<WorkerOutcome> {
     const started = performance.now();
     try {
-      return await this.deps.runner({ spec, key, worktree, prompt, ...(timeoutMs === undefined ? {} : { timeoutMs }) });
+      return await this.deps.runner({ spec, key, worktree, prompt, ...(timeoutMs === undefined ? {} : { timeoutMs }), ...(sessionId === undefined ? {} : { sessionId }) });
     } catch (error) {
       return { status: "failed", exitCode: -1, stdout: "", stderr: errorText(error), answer: "", durationMs: Math.round(performance.now() - started) };
     }

@@ -36,6 +36,8 @@ export type TaskInput = {
   ruleName?: string;
   guidelines: Guideline[];
   rules: Pick<Rules, "maxLinesPerGroup" | "maxFilesPerGroup">;
+  /** Set when the Verifier sends a failed fix back: why it failed and which retry this is (1 or 2). */
+  retry?: { reason: string; attempt: number };
 };
 
 /** The prompt sent to the worker: the issues, the limits, the target's own rules, and the RESULT line to end with. */
@@ -65,6 +67,16 @@ export function buildTask(input: TaskInput): string {
     "- Do not commit, push or create branches; leave your edit in the working tree.",
     "- Follow the repository's own rules, quoted below.",
   ];
+  if (input.retry !== undefined) {
+    lines.push(
+      "",
+      `Your earlier fix is committed in this worktree (HEAD). An independent verifier rejected it (retry ${input.retry.attempt} of 2). The exact reason:`,
+      "--- reason ---",
+      input.retry.reason,
+      "--- end reason ---",
+      "Correct exactly this problem on top of the current files. The Sonar issues listed above must still be resolved, with the same limits. Leave your edit uncommitted; the verifier amends the commit.",
+    );
+  }
   if (input.guidelines.length === 0) {
     lines.push("", "The repository has no AGENTS.md or CONTRIBUTING.md.");
   }

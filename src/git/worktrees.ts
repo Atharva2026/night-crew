@@ -24,6 +24,9 @@ export type Worktree = {
   reused: boolean;
 };
 
+/** The directory name of the baseline checkout; never a group key. */
+export const BASELINE_KEY = "_baseline";
+
 function slugify(text: string, max: number): string {
   const slug = text
     .toLowerCase()
@@ -77,7 +80,7 @@ export class WorktreeManager {
    * Fetches the fork, then makes the group's worktree. A worktree left by an earlier attempt of the
    * same group is reused as is (its checkpointed work stays); a half-made one is rebuilt.
    */
-  async create(target: Target, group: WorktreeGroup): Promise<Worktree> {
+  async create(target: Target, group: WorktreeGroup, startPoint?: string): Promise<Worktree> {
     const { git, logger, checkouts } = this.deps;
     const started = performance.now();
     const log = (outcome: string, detail?: string) =>
@@ -101,13 +104,27 @@ export class WorktreeManager {
       }
       rmSync(path, { recursive: true, force: true });
       mkdirSync(dirname(path), { recursive: true });
-      await git(["worktree", "add", "--no-track", "-B", branch, path, `origin/${target.branch}`], { cwd: checkout.path });
-      log("created", `${path} on ${branch} from origin/${target.branch} at ${checkout.head.slice(0, 12)}`);
+      await git(["worktree", "add", "--no-track", "-B", branch, path, startPoint ?? `origin/${target.branch}`], { cwd: checkout.path });
+      log("created", startPoint === undefined ? `${path} on ${branch} from origin/${target.branch} at ${checkout.head.slice(0, 12)}` : `${path} on ${branch} rebuilt at ${startPoint.slice(0, 12)}`);
       return { path, branch, reused: false };
     } catch (error) {
       log("error", errorText(error));
       throw error;
     }
+  }
+
+  /**
+   * A clean, detached checkout of the fork's default branch at `worktrees/<target>/_baseline`, for the night's
+   * baseline test run. `remove(target, BASELINE_KEY)` deletes it; startup cleanup removes a leftover one.
+   */
+  async createBaseline(target: Target): Promise<{ path: string; sha: string }> {
+    const { git, checkouts } = this.deps;
+    const checkout = await checkouts.ensure(target, []);
+    const path = this.path(target, BASELINE_KEY);
+    await this.remove(target, BASELINE_KEY);
+    mkdirSync(dirname(path), { recursive: true });
+    await git(["worktree", "add", "--detach", path, `origin/${target.branch}`], { cwd: checkout.path });
+    return { path, sha: checkout.head };
   }
 
   /**
