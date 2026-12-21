@@ -66,6 +66,7 @@ export async function runCli(argv: string[], options: CliOptions = {}): Promise<
     const summary = await runShift({
       config: { ...config, sonarOrg: env.SONAR_ORG ? config.sonarOrg : organization },
       targets: selected,
+      knownTargets: targets,
       rules: loadRules(config.rulesFile),
       logger,
       date,

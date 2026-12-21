@@ -1,4 +1,4 @@
-import { readFileSync, readdirSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { RunLogger } from "../src/log/run-logger.js";
@@ -106,6 +106,47 @@ describe("runShift", () => {
     expect(web.calls.github).toHaveLength(githubCalls);
     expect(readJsonl(s.config.runsDir).filter((r) => r.outcome === "reused")).toHaveLength(2);
     expect(s.ledger().list()).toHaveLength(1);
+  });
+
+  it("removes orphaned worktrees at startup and keeps those of groups still in flight", async () => {
+    const web = fakeWeb({ issues: { [FABRIC]: [], [TRANSFORM]: [] } });
+    const s = setup(web);
+    const led = s.ledger();
+    for (const key of ["final0000000000a", "flying000000000b"]) {
+      led.enqueue({ key, target: "Atharva2026/fabric.js", rule: "typescript:S7773", files: ["a.ts"], issueKeys: [`${key}-i`], lines: 1 });
+      led.transition(key, "fixing");
+    }
+    led.transition("final0000000000a", "gave_up");
+    const wt = join(s.config.worktreesDir, "Atharva2026_fabric.js");
+    for (const key of ["final0000000000a", "flying000000000b", "unknown000000000c"]) mkdirSync(join(wt, key), { recursive: true });
+
+    const calls: string[][] = [];
+    const git = async (args: string[]) => {
+      calls.push(args);
+      return "";
+    };
+    await runShift({ config: s.config, targets, rules, logger: new RunLogger(s.config.runsDir), date: DATE, fetch: web.fetch, git });
+
+    expect(readdirSync(wt)).toEqual(["flying000000000b"]);
+    expect(calls).toEqual([]); // no clone exists, so git is never asked
+    const rows = readJsonl(s.config.runsDir).filter((r) => r.step === "worktree_cleanup");
+    expect(rows.map((r) => r.outcome)).toEqual(["removed", "removed", "ok"]);
+    expect(rows.at(-1)!.detail).toBe("2 orphaned worktree(s) removed");
+  });
+
+  it("logs a failed startup cleanup and carries on", async () => {
+    const web = fakeWeb({ issues: { [FABRIC]: [], [TRANSFORM]: [] } });
+    const s = setup(web);
+    mkdirSync(join(s.config.workdirDir, "Atharva2026__fabric.js", ".git"), { recursive: true });
+    mkdirSync(join(s.config.worktreesDir, "Atharva2026_fabric.js", "k"), { recursive: true });
+    const git = async () => {
+      throw new Error("git exploded");
+    };
+    const summary = await runShift({ config: s.config, targets, rules, logger: new RunLogger(s.config.runsDir), date: DATE, fetch: web.fetch, git });
+    expect(summary.outcomes).toHaveLength(2);
+    const rows = readJsonl(s.config.runsDir);
+    expect(rows.some((r) => r.step === "worktree_prune" && r.outcome === "error")).toBe(true);
+    expect(existsSync(join(s.config.worktreesDir, "Atharva2026_fabric.js"))).toBe(false);
   });
 
   it("stops a target at the pass limit when the Fixer keeps making progress", async () => {

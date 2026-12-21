@@ -3,6 +3,9 @@ import type { Config } from "./config/env.js";
 import type { Rules } from "./config/rules.js";
 import { targetSlug, type Target } from "./config/targets.js";
 import type { RunLogger } from "./log/run-logger.js";
+import { CheckoutManager } from "./git/checkouts.js";
+import { createGitRunner, type GitRunner } from "./git/runner.js";
+import { WorktreeManager } from "./git/worktrees.js";
 import { SonarClient, type FetchLike } from "./sonar/client.js";
 import { HealthTracker, type FailureKind } from "./state/health.js";
 import { FileGroupLedger } from "./state/ledger.js";
@@ -16,6 +19,10 @@ export type ShiftOptions = {
   /** Shift date, YYYY-MM-DD. Names the checkpoint threads and the health file. */
   date: string;
   fetch?: FetchLike;
+  /** Runs git for checkouts and worktrees. Defaults to the real git. */
+  git?: GitRunner;
+  /** Every configured target, when `targets` is only a selection; worktree cleanup matches against these. */
+  knownTargets?: Target[];
   /** Upper bound on passes per target per shift. */
   maxPasses?: number;
 };
@@ -40,6 +47,19 @@ export async function runShift(options: ShiftOptions): Promise<ShiftSummary> {
   const fetchFn: FetchLike = options.fetch ?? ((url, init) => fetch(url, init));
   const ledger = new FileGroupLedger(join(config.stateDir, "groups.json"));
   if (ledger.recovered) logger.log({ agent: "shift", target: "-", step: "load_ledger", outcome: "recovered", detail: "corrupt groups.json moved aside" });
+  const git = options.git ?? createGitRunner();
+  const worktrees = new WorktreeManager({
+    git,
+    logger,
+    worktreesDir: config.worktreesDir,
+    checkouts: new CheckoutManager({ git, logger, workdirDir: config.workdirDir }),
+  });
+  try {
+    const removed = await worktrees.cleanupOrphans(ledger, options.knownTargets ?? targets);
+    logger.log({ agent: "shift", target: "-", step: "worktree_cleanup", outcome: "ok", detail: `${removed.length} orphaned worktree(s) removed` });
+  } catch (error) {
+    logger.log({ agent: "shift", target: "-", step: "worktree_cleanup", outcome: "error", detail: error instanceof Error ? error.message : String(error) });
+  }
   const health = new HealthTracker(join(config.stateDir, `health-${date}.json`));
   const client = new SonarClient({ baseUrl: config.sonarBaseUrl, organization: config.sonarOrg, token: config.sonarToken, fetch: fetchFn });
   const ctx = { target: "-" };
