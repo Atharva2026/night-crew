@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { parseEnv } from "node:util";
 
 export type ProviderKind = "cli" | "anthropic" | "ollama";
@@ -31,13 +31,30 @@ export type Config = {
   fallbackAfterFailures: number;
   /** While on the fallback, how often (minutes) to probe the primary with a tiny prompt. */
   fallbackProbeMinutes: number;
-  /** Optional absolute paths that override binary lookup (GIT_BIN, TIRION_BIN, CLAUDE_BIN). */
+  /** Optional absolute paths that override binary lookup (GIT_BIN, TIRION_BIN, CLAUDE_BIN, GH_BIN). */
   gitBin: string | undefined;
   tirionBin: string | undefined;
   claudeBin: string | undefined;
+  ghBin: string | undefined;
+  /** Wall-clock limit of each install, test and lint command the Verifier runs. */
+  verifyTimeoutMs: number;
+  /** How long the Verifier waits for SonarQube Cloud to analyse a pull request. */
+  sonarAnalysisTimeoutMs: number;
+  /** Waits (minutes) after consecutive GitHub or SonarQube network errors; the last value repeats. */
+  networkBackoffMinutes: number[];
+  /** Network waits in a row before a group is skipped as `network_unavailable`. */
+  networkMaxWaits: number;
+  /** The run stops cleanly when the disk has less free space than this. */
+  minFreeDiskBytes: number;
+  /** One shared dependency store (pnpm store, npm cache) for every worktree. */
+  storeDir: string;
+  /** The store is deleted after a target when it grows past this. */
+  storeMaxBytes: number;
 };
 
 export type EnvMap = Record<string, string | undefined>;
+
+const GIB = 1024 ** 3;
 
 const PROVIDERS: readonly ProviderKind[] = ["cli", "anthropic", "ollama"];
 const WORKERS: readonly CliWorker[] = ["tirion", "claude-code"];
@@ -86,6 +103,7 @@ function positiveList(name: string, value: string | undefined, fallback: number[
 /** Builds the typed config from an env map. Process env wins over the .env file. */
 export function loadConfig(env: EnvMap, cwd: string = process.cwd()): Config {
   const path = (name: string, fallback: string): string => resolve(cwd, nonEmpty(env[name]) ?? fallback);
+  const workdirDir = path("WORKDIR_DIR", "workdir");
   return {
     sonarBaseUrl: stripTrailingSlashes(nonEmpty(env.SONAR_BASE_URL) ?? "https://sonarcloud.io"),
     sonarOrg: nonEmpty(env.SONAR_ORG) ?? "atharva2026",
@@ -94,7 +112,7 @@ export function loadConfig(env: EnvMap, cwd: string = process.cwd()): Config {
     rulesFile: path("RULES_FILE", "rules.json"),
     stateDir: path("STATE_DIR", "state"),
     runsDir: path("RUNS_DIR", "runs"),
-    workdirDir: path("WORKDIR_DIR", "workdir"),
+    workdirDir,
     worktreesDir: path("WORKTREES_DIR", "worktrees"),
     provider: oneOf("MODEL_PROVIDER", env.MODEL_PROVIDER, PROVIDERS, "cli"),
     cliWorker: oneOf("CLI_WORKER", env.CLI_WORKER, WORKERS, "tirion"),
@@ -108,5 +126,13 @@ export function loadConfig(env: EnvMap, cwd: string = process.cwd()): Config {
     gitBin: nonEmpty(env.GIT_BIN),
     tirionBin: nonEmpty(env.TIRION_BIN),
     claudeBin: nonEmpty(env.CLAUDE_BIN),
+    ghBin: nonEmpty(env.GH_BIN),
+    verifyTimeoutMs: Math.round(positiveNumber("VERIFY_TIMEOUT_MINUTES", env.VERIFY_TIMEOUT_MINUTES, 20) * 60_000),
+    sonarAnalysisTimeoutMs: Math.round(positiveNumber("SONAR_ANALYSIS_TIMEOUT_MINUTES", env.SONAR_ANALYSIS_TIMEOUT_MINUTES, 20) * 60_000),
+    networkBackoffMinutes: positiveList("NETWORK_BACKOFF_MINUTES", env.NETWORK_BACKOFF_MINUTES, [1, 5, 15]),
+    networkMaxWaits: Math.round(positiveNumber("NETWORK_MAX_WAITS", env.NETWORK_MAX_WAITS, 12)),
+    minFreeDiskBytes: Math.round(positiveNumber("MIN_FREE_DISK_GIB", env.MIN_FREE_DISK_GIB, 4) * GIB),
+    storeDir: path("STORE_DIR", join(workdirDir, "store")),
+    storeMaxBytes: Math.round(positiveNumber("STORE_MAX_GIB", env.STORE_MAX_GIB, 8) * GIB),
   };
 }

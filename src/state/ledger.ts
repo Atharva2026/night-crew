@@ -15,7 +15,56 @@ export type WorkerAnswer = {
   result: "fixed" | "could_not_fix" | "unknown";
   /** The one-sentence reason after the RESULT line, or the start of the answer when there was no RESULT line. */
   explanation: string;
+  /** The end of the worker's full answer, kept for the pull request body. */
+  text?: string;
 };
+
+/** One install, test or lint command the Verifier ran, as shown in the PR body. */
+export type CommandReport = {
+  command: string;
+  exitCode: number;
+  durationMs: number;
+  timedOut: boolean;
+  passed?: number;
+  failed?: number;
+  total?: number;
+  /** Test ids that fail with the fix and not in the baseline, or lint lines that are new. */
+  newProblems: string[];
+  /** Failing ids that the default branch fails too (not held against the group). */
+  baselineFailures: number;
+  /** The Verifier's verdict on this command. */
+  ok: boolean;
+  /** Why it is not ok: the new failures and the end of the output. */
+  failure?: string;
+};
+
+/** The Sonar side of a verification: what the PR analysis said. */
+export type SonarVerdict = { gate: string; stillOpen: string[]; newIssues: { rule: string; message: string; key: string }[] };
+
+/** What the Verifier has finished for the commit it is looking at. A new commit starts a new one. */
+export type VerifyProgress = {
+  sha: string;
+  diffOk?: boolean;
+  installOk?: boolean;
+  tests?: CommandReport;
+  lint?: CommandReport;
+  pushed?: boolean;
+  sonar?: SonarVerdict;
+  bodyFinal?: boolean;
+  ready?: boolean;
+};
+
+/** A Fixer retry in flight: the reason it was sent, and how far it got. */
+export type RetryState = {
+  reason: string;
+  stage: "pending" | "worker_done" | "failed";
+  answer?: WorkerAnswer;
+  /** Why the Fixer could not carry the retry out (stage `failed`). */
+  failure?: string;
+};
+
+/** A group being given up on: the PR is closed and the remote branch deleted before the state changes. */
+export type AbandonState = { state: "gave_up" | "skipped"; reason: string; closed?: boolean; deleted?: boolean };
 
 export type GroupRecord = {
   /** Idempotency key: stable for the same project, files, rule and issues. */
@@ -44,6 +93,14 @@ export type GroupRecord = {
   worker?: { id: string; model: string };
   /** Tokens and cost of the answering run, when the worker reported them. */
   usage?: { tokensIn?: number; tokensOut?: number; cost?: number };
+  /** Verifier progress for the current commit. */
+  verify?: VerifyProgress;
+  /** Fixer retries the Verifier has asked for (at most two). */
+  retries?: number;
+  retry?: RetryState;
+  /** Draft pull request of the group. */
+  pr?: { number: number; url: string };
+  abandon?: AbandonState;
   createdAt: string;
   updatedAt: string;
 };
@@ -51,7 +108,7 @@ export type GroupRecord = {
 export type NewGroup = Pick<GroupRecord, "key" | "target" | "rule" | "files" | "issueKeys" | "lines"> & { issues?: IssueDetail[] };
 
 /** Fields `update` may change; the state moves only through `transition`. */
-export type GroupPatch = Partial<Pick<GroupRecord, "step" | "branch" | "commit" | "diff" | "answer" | "worker" | "usage" | "attempts" | "lastError">>;
+export type GroupPatch = Partial<Pick<GroupRecord, "step" | "branch" | "commit" | "diff" | "answer" | "worker" | "usage" | "attempts" | "lastError" | "verify" | "retries" | "retry" | "pr" | "abandon">>;
 
 /** Reason prefix of a group that gave up because the worker failed (infrastructure), not because it could not fix. */
 export const WORKER_FAILURE_PREFIX = "worker failed: ";
@@ -60,7 +117,7 @@ export const WORKER_FAILURE_PREFIX = "worker failed: ";
 export const TRANSITIONS: Record<GroupState, readonly GroupState[]> = {
   queued: ["fixing", "skipped", "rejected"],
   fixing: ["verifying", "gave_up", "rejected", "skipped", "queued"],
-  verifying: ["pr_open", "rejected", "gave_up"],
+  verifying: ["pr_open", "rejected", "gave_up", "skipped"],
   pr_open: [],
   rejected: [],
   gave_up: ["queued"], // only `requeueWorkerFailures` uses this
@@ -140,7 +197,7 @@ export class FileGroupLedger {
       if (targets !== undefined && !targets.includes(group.target)) continue;
       if (!group.reason?.startsWith(WORKER_FAILURE_PREFIX)) continue;
       this.transition(group.key, "queued");
-      this.update(group.key, { step: undefined, branch: undefined, answer: undefined, worker: undefined, usage: undefined, attempts: undefined, lastError: undefined });
+      this.update(group.key, { step: undefined, branch: undefined, commit: undefined, diff: undefined, answer: undefined, worker: undefined, usage: undefined, attempts: undefined, lastError: undefined, verify: undefined, retries: undefined, retry: undefined, pr: undefined, abandon: undefined });
       keys.push(group.key);
     }
     return keys;
