@@ -35,6 +35,13 @@ function nonEmpty(value: string | undefined): string | undefined {
   return trimmed === undefined || trimmed === "" ? undefined : trimmed;
 }
 
+/** Drops trailing slashes with a linear scan (a `/\/+$/` regex backtracks super-linearly on long slash runs). */
+function stripTrailingSlashes(value: string): string {
+  let end = value.length;
+  while (end > 0 && value.charCodeAt(end - 1) === 47) end--;
+  return value.slice(0, end);
+}
+
 function oneOf<T extends string>(name: string, value: string | undefined, allowed: readonly T[], fallback: T): T {
   const v = nonEmpty(value);
   if (v === undefined) return fallback;
@@ -48,7 +55,7 @@ function oneOf<T extends string>(name: string, value: string | undefined, allowe
 export function loadConfig(env: EnvMap, cwd: string = process.cwd()): Config {
   const path = (name: string, fallback: string): string => resolve(cwd, nonEmpty(env[name]) ?? fallback);
   return {
-    sonarBaseUrl: (nonEmpty(env.SONAR_BASE_URL) ?? "https://sonarcloud.io").replace(/\/+$/, ""),
+    sonarBaseUrl: stripTrailingSlashes(nonEmpty(env.SONAR_BASE_URL) ?? "https://sonarcloud.io"),
     sonarOrg: nonEmpty(env.SONAR_ORG) ?? "atharva2026",
     sonarToken: nonEmpty(env.SONAR_TOKEN),
     targetsFile: path("TARGETS_FILE", "targets.json"),

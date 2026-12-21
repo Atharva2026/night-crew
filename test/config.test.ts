@@ -51,6 +51,15 @@ describe("loadConfig", () => {
     expect(c.anthropicApiKeyConfigured).toBe(true);
   });
 
+  it.each([
+    ["https://sq.example", "https://sq.example"],
+    ["https://sq.example///", "https://sq.example"],
+    ["https://sq.example/a/", "https://sq.example/a"],
+    ["/".repeat(50_000), ""],
+  ])("strips trailing slashes from the base URL %#", (input, expected) => {
+    expect(loadConfig({ SONAR_BASE_URL: input }, "/w").sonarBaseUrl).toBe(expected);
+  });
+
   it("rejects unknown providers and workers", () => {
     expect(() => loadConfig({ MODEL_PROVIDER: "gpt" })).toThrow(/MODEL_PROVIDER/);
     expect(() => loadConfig({ CLI_WORKER: "x" })).toThrow(/CLI_WORKER/);
@@ -71,6 +80,11 @@ describe("targets", () => {
     const file = parseTargets(json);
     expect(file.targets.map((t) => t.repo)).toEqual(["c/d", "a/b"]);
     expect(targetSlug(file.targets[0]!)).toBe("c_d");
+  });
+
+  it("reports the index of an invalid target", () => {
+    const json = JSON.stringify({ organization: "o", targets: [target(1, "a/b"), { ...target(2, "c/d"), branch: "" }] });
+    expect(() => parseTargets(json)).toThrow(/targets\[1\]\.branch/);
   });
 
   it.each([

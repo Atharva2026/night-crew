@@ -45,8 +45,14 @@ export function rejectionReason(issue: ScoutIssue, rules: Rules): string | undef
   return undefined;
 }
 
+/** Locale-independent code-unit ordering, so group keys are identical on every machine. */
+function compareCodeUnits(a: string, b: string): number {
+  if (a < b) return -1;
+  return a > b ? 1 : 0;
+}
+
 export function groupKey(projectKey: string, files: string[], rule: string, issueKeys: string[]): string {
-  const material = [projectKey, [...files].sort().join(","), rule, [...issueKeys].sort().join(",")].join("|");
+  const material = [projectKey, [...files].sort(compareCodeUnits).join(","), rule, [...issueKeys].sort(compareCodeUnits).join(",")].join("|");
   return createHash("sha256").update(material).digest("hex").slice(0, 16);
 }
 

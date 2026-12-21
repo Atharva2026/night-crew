@@ -40,7 +40,7 @@ export function parseTargets(json: string): TargetsFile {
   const { organization, targets } = data as { organization?: unknown; targets?: unknown };
   if (typeof organization !== "string" || organization === "") throw new Error("organization must be a non-empty string");
   if (!Array.isArray(targets) || targets.length === 0) throw new Error("targets must be a non-empty array");
-  const parsed = targets.map(parseTarget).sort((a, b) => a.priority - b.priority);
+  const parsed = targets.map((raw, index) => parseTarget(raw, index)).sort((a, b) => a.priority - b.priority);
   const names = new Set(parsed.map((t) => t.repo));
   if (names.size !== parsed.length) throw new Error("target repos must be unique");
   return { organization, targets: parsed };

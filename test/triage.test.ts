@@ -118,6 +118,7 @@ describe("groupKey", () => {
     const k = groupKey("p", ["a", "b"], "r", ["1", "2"]);
     expect(k).toMatch(/^[0-9a-f]{16}$/);
     expect(groupKey("p", ["b", "a"], "r", ["2", "1"])).toBe(k);
+    expect(groupKey("p", ["b", "B", "a"], "r", ["x", "X"])).toBe(groupKey("p", ["a", "B", "b"], "r", ["X", "x"]));
     expect(new Set([k, groupKey("q", ["a", "b"], "r", ["1", "2"]), groupKey("p", ["a"], "r", ["1", "2"]), groupKey("p", ["a", "b"], "s", ["1", "2"]), groupKey("p", ["a", "b"], "r", ["1"])]).size).toBe(5);
   });
 });
