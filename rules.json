@@ -1,0 +1,27 @@
+{
+  "allowlist": [
+    "typescript:S7773",
+    "javascript:S7773",
+    "typescript:S8784",
+    "typescript:S2187",
+    "typescript:S7727",
+    "typescript:S2310",
+    "typescript:S1751",
+    "javascript:S1751",
+    "typescript:S1848",
+    "javascript:S1848",
+    "typescript:S6671",
+    "javascript:S3403"
+  ],
+  "denyRules": ["S4036"],
+  "denyPathPrefixes": [".github/", "scripts/"],
+  "denyFileNames": [
+    "package-lock.json",
+    "pnpm-lock.yaml",
+    "yarn.lock",
+    "npm-shrinkwrap.json",
+    "bun.lockb"
+  ],
+  "maxLinesPerGroup": 40,
+  "maxFilesPerGroup": 3
+}
