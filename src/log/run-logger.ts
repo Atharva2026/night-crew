@@ -11,9 +11,17 @@ export type LogEntry = {
   /** Model cost in USD. Zero for deterministic steps. */
   cost?: number;
   detail?: string;
+  /** The worker profile that ran the step (primary or fallback) and its model. Only set on worker steps. */
+  worker?: string;
+  model?: string;
+  /** Tokens the worker reported on its final "tirion: completed" line, when it printed one. */
+  tokensIn?: number;
+  tokensOut?: number;
 };
 
-export type LogRecord = Required<Omit<LogEntry, "detail">> & { time: string; detail?: string };
+type OptionalField = "detail" | "worker" | "model" | "tokensIn" | "tokensOut";
+
+export type LogRecord = Required<Omit<LogEntry, OptionalField>> & { time: string } & Pick<LogEntry, OptionalField>;
 
 /** Writes every step to runs/<date>.log (human) and runs/<date>.jsonl (machine). */
 export class RunLogger {
@@ -36,6 +44,10 @@ export class RunLogger {
       durationMs: entry.durationMs ?? 0,
       cost: entry.cost ?? 0,
       ...(entry.detail === undefined ? {} : { detail: entry.detail }),
+      ...(entry.worker === undefined ? {} : { worker: entry.worker }),
+      ...(entry.model === undefined ? {} : { model: entry.model }),
+      ...(entry.tokensIn === undefined ? {} : { tokensIn: entry.tokensIn }),
+      ...(entry.tokensOut === undefined ? {} : { tokensOut: entry.tokensOut }),
     };
     const base = join(this.dir, at.toISOString().slice(0, 10));
     appendFileSync(`${base}.log`, `${formatLine(record)}\n`);
@@ -61,5 +73,7 @@ export class RunLogger {
 export function formatLine(r: LogRecord): string {
   const keys = r.issueKeys.length === 0 ? "-" : r.issueKeys.join(",");
   const detail = r.detail === undefined ? "" : ` | ${r.detail}`;
-  return `${r.time} [${r.agent}] target=${r.target} issues=${keys} step=${r.step} outcome=${r.outcome} duration=${r.durationMs}ms cost=$${r.cost.toFixed(4)}${detail}`;
+  const worker = r.worker === undefined ? "" : ` worker=${r.worker}${r.model === undefined ? "" : `/${r.model}`}`;
+  const tokens = r.tokensIn === undefined && r.tokensOut === undefined ? "" : ` tokens=${r.tokensIn ?? 0}/${r.tokensOut ?? 0}`;
+  return `${r.time} [${r.agent}] target=${r.target} issues=${keys} step=${r.step} outcome=${r.outcome} duration=${r.durationMs}ms cost=$${r.cost.toFixed(4)}${worker}${tokens}${detail}`;
 }

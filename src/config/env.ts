@@ -21,6 +21,16 @@ export type Config = {
   cliWorker: CliWorker;
   ollamaBaseUrl: string;
   anthropicApiKeyConfigured: boolean;
+  /** Optional JSON that overrides the primary and fallback worker profiles. A missing file means the defaults. */
+  workersFile: string;
+  /** Wall-clock limit of one primary worker attempt. */
+  workerTimeoutMs: number;
+  /** Waits (minutes) after consecutive transient failures; the last value repeats. */
+  backoffMinutes: number[];
+  /** Consecutive transient failures of the primary worker before switching to the fallback. */
+  fallbackAfterFailures: number;
+  /** While on the fallback, how often (minutes) to probe the primary with a tiny prompt. */
+  fallbackProbeMinutes: number;
 };
 
 export type EnvMap = Record<string, string | undefined>;
@@ -55,6 +65,20 @@ function oneOf<T extends string>(name: string, value: string | undefined, allowe
   return v as T;
 }
 
+function positiveNumber(name: string, value: string | undefined, fallback: number): number {
+  const v = nonEmpty(value);
+  if (v === undefined) return fallback;
+  const n = Number(v);
+  if (!Number.isFinite(n) || n <= 0) throw new Error(`${name} must be a positive number (got "${v}")`);
+  return n;
+}
+
+function positiveList(name: string, value: string | undefined, fallback: number[]): number[] {
+  const v = nonEmpty(value);
+  if (v === undefined) return fallback;
+  return v.split(",").map((part) => positiveNumber(name, part, 0));
+}
+
 /** Builds the typed config from an env map. Process env wins over the .env file. */
 export function loadConfig(env: EnvMap, cwd: string = process.cwd()): Config {
   const path = (name: string, fallback: string): string => resolve(cwd, nonEmpty(env[name]) ?? fallback);
@@ -70,7 +94,12 @@ export function loadConfig(env: EnvMap, cwd: string = process.cwd()): Config {
     worktreesDir: path("WORKTREES_DIR", "worktrees"),
     provider: oneOf("MODEL_PROVIDER", env.MODEL_PROVIDER, PROVIDERS, "cli"),
     cliWorker: oneOf("CLI_WORKER", env.CLI_WORKER, WORKERS, "tirion"),
-    ollamaBaseUrl: nonEmpty(env.OLLAMA_BASE_URL) ?? "http://localhost:11434",
+    ollamaBaseUrl: stripTrailingSlashes(nonEmpty(env.OLLAMA_BASE_URL) ?? "http://127.0.0.1:11434"),
     anthropicApiKeyConfigured: nonEmpty(env.ANTHROPIC_API_KEY) !== undefined,
+    workersFile: path("WORKERS_FILE", "workers.json"),
+    workerTimeoutMs: Math.round(positiveNumber("WORKER_TIMEOUT_MINUTES", env.WORKER_TIMEOUT_MINUTES, 15) * 60_000),
+    backoffMinutes: positiveList("WORKER_BACKOFF_MINUTES", env.WORKER_BACKOFF_MINUTES, [1, 5, 15, 30]),
+    fallbackAfterFailures: Math.round(positiveNumber("FALLBACK_AFTER_FAILURES", env.FALLBACK_AFTER_FAILURES, 2)),
+    fallbackProbeMinutes: positiveNumber("FALLBACK_PROBE_MINUTES", env.FALLBACK_PROBE_MINUTES, 30),
   };
 }

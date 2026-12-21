@@ -2,6 +2,21 @@ import { readJsonOr, writeJsonAtomic } from "./json-file.js";
 
 export type GroupState = "queued" | "fixing" | "verifying" | "pr_open" | "rejected" | "gave_up" | "skipped";
 
+/** The Fixer's saved steps. A group resumes at the last one it reached. */
+export type FixerStep = "worktree_ready" | "tirion_done" | "committed";
+
+/** One Sonar issue of a group, kept so a resumed group can rebuild its task. */
+export type IssueDetail = { key: string; startLine: number; endLine: number; message: string };
+
+export type DiffStats = { files: { path: string; added: number; deleted: number }[]; lines: number };
+
+/** What the worker answered, as parsed from its final RESULT line. */
+export type WorkerAnswer = {
+  result: "fixed" | "could_not_fix" | "unknown";
+  /** The one-sentence reason after the RESULT line, or the start of the answer when there was no RESULT line. */
+  explanation: string;
+};
+
 export type GroupRecord = {
   /** Idempotency key: stable for the same project, files, rule and issues. */
   key: string;
@@ -12,11 +27,27 @@ export type GroupRecord = {
   lines: number;
   state: GroupState;
   reason?: string;
+  /** Issue details for the worker's task. Absent on groups queued before phase 1. */
+  issues?: IssueDetail[];
+  /** Last Fixer step saved for the group. */
+  step?: FixerStep;
+  branch?: string;
+  /** Commit sha of the fix. */
+  commit?: string;
+  diff?: DiffStats;
+  answer?: WorkerAnswer;
+  /** The worker profile and model that produced the answer (and so the fix). */
+  worker?: { id: string; model: string };
+  /** Tokens and cost of the answering run, when the worker reported them. */
+  usage?: { tokensIn?: number; tokensOut?: number; cost?: number };
   createdAt: string;
   updatedAt: string;
 };
 
-export type NewGroup = Pick<GroupRecord, "key" | "target" | "rule" | "files" | "issueKeys" | "lines">;
+export type NewGroup = Pick<GroupRecord, "key" | "target" | "rule" | "files" | "issueKeys" | "lines"> & { issues?: IssueDetail[] };
+
+/** Fields `update` may change; the state moves only through `transition`. */
+export type GroupPatch = Partial<Pick<GroupRecord, "step" | "branch" | "commit" | "diff" | "answer" | "worker" | "usage">>;
 
 /** Legal moves. `fixing -> queued` lets a restarted shift retry work that a crash interrupted. */
 export const TRANSITIONS: Record<GroupState, readonly GroupState[]> = {
@@ -75,6 +106,19 @@ export class FileGroupLedger {
     group.updatedAt = this.now().toISOString();
     if (reason === undefined) delete group.reason;
     else group.reason = reason;
+    this.save();
+    return group;
+  }
+
+  /** Saves progress fields of a group (a checkpoint). A field set to undefined is cleared. */
+  update(key: string, patch: GroupPatch): GroupRecord {
+    const group = this.doc.groups[key];
+    if (group === undefined) throw new Error(`unknown group ${key}`);
+    for (const [field, value] of Object.entries(patch)) {
+      if (value === undefined) delete (group as Record<string, unknown>)[field];
+      else (group as Record<string, unknown>)[field] = value;
+    }
+    group.updatedAt = this.now().toISOString();
     this.save();
     return group;
   }

@@ -152,7 +152,8 @@ export function createTriageTool(rules: Rules, ledger: FileGroupLedger) {
       });
       let enqueued = 0;
       for (const g of result.groups) {
-        if (ledger.enqueue({ key: g.key, target, rule: g.rule, files: g.files, issueKeys: g.issueKeys, lines: g.lines })) enqueued++;
+        const issues = g.issues.map((i) => ({ key: i.key, startLine: i.startLine, endLine: i.endLine, message: i.message }));
+        if (ledger.enqueue({ key: g.key, target, rule: g.rule, files: g.files, issueKeys: g.issueKeys, lines: g.lines, issues })) enqueued++;
       }
       const output: TriageToolOutput = { ...result, target, projectKey, enqueued };
       return output as unknown as JsonValue;

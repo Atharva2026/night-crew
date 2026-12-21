@@ -9,7 +9,18 @@ export type Rules = {
   denyFileNames: string[];
   maxLinesPerGroup: number;
   maxFilesPerGroup: number;
+  /** Optional human names of rules ( "typescript:S7773" to its title ), shown to the worker next to the key. */
+  ruleNames?: Record<string, string>;
 };
+
+function stringMap(data: Record<string, unknown>, field: string): Record<string, string> | undefined {
+  const value = data[field];
+  if (value === undefined) return undefined;
+  if (typeof value !== "object" || value === null || Array.isArray(value) || Object.values(value).some((v) => typeof v !== "string")) {
+    throw new Error(`rules.${field} must be an object of strings`);
+  }
+  return value as Record<string, string>;
+}
 
 function stringList(data: Record<string, unknown>, field: string): string[] {
   const value = data[field];
@@ -38,6 +49,7 @@ export function parseRules(json: string): Rules {
     denyFileNames: stringList(record, "denyFileNames"),
     maxLinesPerGroup: positiveInt(record, "maxLinesPerGroup"),
     maxFilesPerGroup: positiveInt(record, "maxFilesPerGroup"),
+    ...(stringMap(record, "ruleNames") === undefined ? {} : { ruleNames: stringMap(record, "ruleNames") as Record<string, string> }),
   };
 }
 

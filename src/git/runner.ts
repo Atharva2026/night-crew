@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 
-export type GitOptions = { cwd?: string };
+export type GitOptions = { cwd?: string; /** Extra environment variables for this call, such as the commit identity. */ env?: Record<string, string> };
 
 /** Runs `git <args>` and resolves with stdout. A non-zero exit rejects with a `GitError`. */
 export type GitRunner = (args: string[], options?: GitOptions) => Promise<string>;
@@ -27,7 +27,7 @@ export function createGitRunner(timeoutMs: number = DEFAULT_TIMEOUT_MS): GitRunn
         args,
         {
           ...(options.cwd === undefined ? {} : { cwd: options.cwd }),
-          env: { ...process.env, GIT_TERMINAL_PROMPT: "0" },
+          env: { ...process.env, ...options.env, GIT_TERMINAL_PROMPT: "0" },
           maxBuffer: 64 * 1024 * 1024,
           timeout: timeoutMs,
         },
