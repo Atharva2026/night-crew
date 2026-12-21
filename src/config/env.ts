@@ -31,6 +31,10 @@ export type Config = {
   fallbackAfterFailures: number;
   /** While on the fallback, how often (minutes) to probe the primary with a tiny prompt. */
   fallbackProbeMinutes: number;
+  /** Optional absolute paths that override binary lookup (GIT_BIN, TIRION_BIN, CLAUDE_BIN). */
+  gitBin: string | undefined;
+  tirionBin: string | undefined;
+  claudeBin: string | undefined;
 };
 
 export type EnvMap = Record<string, string | undefined>;
@@ -101,5 +105,8 @@ export function loadConfig(env: EnvMap, cwd: string = process.cwd()): Config {
     backoffMinutes: positiveList("WORKER_BACKOFF_MINUTES", env.WORKER_BACKOFF_MINUTES, [1, 5, 15, 30]),
     fallbackAfterFailures: Math.round(positiveNumber("FALLBACK_AFTER_FAILURES", env.FALLBACK_AFTER_FAILURES, 2)),
     fallbackProbeMinutes: positiveNumber("FALLBACK_PROBE_MINUTES", env.FALLBACK_PROBE_MINUTES, 30),
+    gitBin: nonEmpty(env.GIT_BIN),
+    tirionBin: nonEmpty(env.TIRION_BIN),
+    claudeBin: nonEmpty(env.CLAUDE_BIN),
   };
 }

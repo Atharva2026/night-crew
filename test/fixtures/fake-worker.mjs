@@ -7,7 +7,7 @@ const after = (flag) => (args.includes(flag) ? args[args.indexOf(flag) + 1] : un
 const prompt = after("--prompt") ?? after("-p") ?? "";
 const out = after("-o");
 
-console.log(JSON.stringify({ argv: args.filter((a) => a !== prompt), env: Object.keys(process.env), cwd: process.cwd() }));
+console.log(JSON.stringify({ argv: args.filter((a) => a !== prompt), env: Object.keys(process.env), cwd: process.cwd(), path: process.env.PATH }));
 
 if (prompt.includes("SCENARIO:limit")) {
   console.error("Claude Code stopped before it answered");

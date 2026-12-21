@@ -7,6 +7,7 @@ import {
   createShellSubagentProfile,
   type JsonObject,
 } from "@future-agi/omega-core";
+import { fixedPath, resolveToolBinary } from "../config/binaries.js";
 import type { CliWorker, Config } from "../config/env.js";
 
 /** One way to run a worker: a command, its model, and how long an attempt may take. */
@@ -180,15 +181,29 @@ export type WorkerRunner = (input: WorkerRunInput) => Promise<WorkerOutcome>;
  * USER is required: without it Tirion reports "This Claude plan is unavailable". LOGNAME and TMPDIR are harmless.
  * Never add a secret here (no ANTHROPIC_API_KEY, SONAR_TOKEN or GitHub token).
  */
-export const WORKER_ENV_NAMES = ["PATH", "HOME", "USER", "LOGNAME", "TMPDIR"] as const;
+export const WORKER_ENV_NAMES = ["HOME", "USER", "LOGNAME", "TMPDIR"] as const;
 
-export function workerEnv(source: NodeJS.ProcessEnv = process.env): Record<string, string> {
+/**
+ * The worker's environment: the host variables above, plus a PATH of only `path` (see `fixedPath`). The
+ * host PATH is never inherited. Without `path` it is the fixed system directories alone.
+ */
+export function workerEnv(source: NodeJS.ProcessEnv = process.env, path: string = fixedPath()): Record<string, string> {
   const env: Record<string, string> = {};
   for (const name of WORKER_ENV_NAMES) {
     const value = source[name];
     if (value !== undefined) env[name] = value;
   }
+  env.PATH = path;
   return env;
+}
+
+/** Optional absolute paths of the worker programs (TIRION_BIN, CLAUDE_BIN). */
+export type WorkerBinaries = { tirion?: string | undefined; claude?: string | undefined };
+
+function configuredBinary(command: string, binaries: WorkerBinaries): string | undefined {
+  if (command === "tirion") return binaries.tirion;
+  if (command === "claude") return binaries.claude;
+  return undefined;
 }
 
 let supervisorCount = 0;
@@ -201,7 +216,16 @@ const WATCHDOG_GRACE_MS = 30_000;
  * in `FileSubagentSessionStore` (state/subagents), inside a `LocalSandbox` rooted at the worktree with
  * `inheritEnv: false`. A watchdog cancels a session that outlives its timeout.
  */
-export function createSupervisedRunner(options: { stateDir: string; supervisor?: SubagentSupervisor }): WorkerRunner {
+export function createSupervisedRunner(options: { stateDir: string; supervisor?: SubagentSupervisor; binaries?: WorkerBinaries }): WorkerRunner {
+  const resolved = new Map<string, string>(); // command name -> absolute path, looked up once
+  const binaryFor = (command: string): string => {
+    let path = resolved.get(command);
+    if (path === undefined) {
+      path = resolveToolBinary(command, configuredBinary(command, options.binaries ?? {}));
+      resolved.set(command, path);
+    }
+    return path;
+  };
   const supervisor =
     options.supervisor ??
     new SubagentSupervisor({
@@ -218,13 +242,20 @@ export function createSupervisedRunner(options: { stateDir: string; supervisor?:
     const { spec } = input;
     const timeoutMs = input.timeoutMs ?? spec.timeoutMs;
     const out = answerPath(input.worktree, input.key);
-    const env = workerEnv();
+    let command: string;
+    try {
+      command = binaryFor(spec.command);
+    } catch (error) {
+      return { status: "failed", exitCode: 127, stdout: "", stderr: error instanceof Error ? error.message : String(error), answer: "", durationMs: 0 };
+    }
+    // The worker finds only its own program, node and the system directories, never the host PATH.
+    const env = workerEnv(process.env, fixedPath(command, process.execPath));
     const sandbox = new LocalSandbox({ mode: "local", root: input.worktree, inheritEnv: false, env, network: "full", timeoutMs });
     const metadata: JsonObject = { group: input.key, worker: spec.id, model: spec.model };
     const profile = createShellSubagentProfile({
       id: `night-crew-${spec.kind}-${spec.id}`,
       name: `night-crew ${spec.kind} ${spec.id}`,
-      command: spec.command,
+      command,
       args: buildWorkerArgs(spec, { worktree: input.worktree, prompt: input.prompt, answerPath: out }),
       env,
       timeoutMs,

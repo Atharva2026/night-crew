@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { SYSTEM_PATH, resolveGitBinary } from "../config/binaries.js";
 
 export type GitOptions = { cwd?: string; /** Extra environment variables for this call. */ env?: Record<string, string> };
 
@@ -18,16 +19,21 @@ export class GitError extends Error {
 
 const DEFAULT_TIMEOUT_MS = 10 * 60_000;
 
-/** The real runner. Never prompts for credentials, so an unattended run fails fast instead of hanging. */
-export function createGitRunner(timeoutMs: number = DEFAULT_TIMEOUT_MS): GitRunner {
+/**
+ * The real runner. Never prompts for credentials, so an unattended run fails fast instead of hanging.
+ * The git binary is resolved once, to an absolute path (`gitBin`, else a fixed location), and the child
+ * gets a fixed PATH of system directories, never the parent's.
+ */
+export function createGitRunner(timeoutMs: number = DEFAULT_TIMEOUT_MS, gitBin?: string): GitRunner {
+  const git = resolveGitBinary(gitBin);
   return (args, options = {}) =>
     new Promise((resolve, reject) => {
       execFile(
-        "git",
+        git,
         args,
         {
           ...(options.cwd === undefined ? {} : { cwd: options.cwd }),
-          env: { ...process.env, ...options.env, GIT_TERMINAL_PROMPT: "0" },
+          env: { ...process.env, ...options.env, PATH: SYSTEM_PATH, GIT_TERMINAL_PROMPT: "0" },
           maxBuffer: 64 * 1024 * 1024,
           timeout: timeoutMs,
         },

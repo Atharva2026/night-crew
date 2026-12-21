@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { FileSubagentSessionStore, SubagentSupervisor } from "@future-agi/omega-core";
 import { describe, expect, it } from "vitest";
+import { SYSTEM_PATH, fixedPath } from "../src/config/binaries.js";
 import { loadConfig } from "../src/config/env.js";
 import {
   FALLBACK_ARGS,
@@ -111,9 +112,9 @@ describe("buildWorkerArgs", () => {
 });
 
 describe("workerEnv", () => {
-  it("passes exactly PATH, HOME, USER, LOGNAME and TMPDIR, and no secret", () => {
+  it("passes exactly PATH, HOME, USER, LOGNAME and TMPDIR, and no secret, with a fixed PATH instead of the host's", () => {
     const source = {
-      PATH: "/bin",
+      PATH: "/tmp/writable:/bin",
       HOME: "/h",
       USER: "u",
       LOGNAME: "l",
@@ -124,12 +125,13 @@ describe("workerEnv", () => {
       GITHUB_TOKEN: "g",
       GH_TOKEN: "g",
     };
-    expect(workerEnv(source)).toEqual({ PATH: "/bin", HOME: "/h", USER: "u", LOGNAME: "l", TMPDIR: "/t" });
+    expect(workerEnv(source)).toEqual({ PATH: SYSTEM_PATH, HOME: "/h", USER: "u", LOGNAME: "l", TMPDIR: "/t" });
     expect(Object.keys(workerEnv(source)).sort()).toEqual(["HOME", "LOGNAME", "PATH", "TMPDIR", "USER"]);
+    expect(workerEnv(source, fixedPath("/opt/x/bin/tirion")).PATH).toBe(`/opt/x/bin:${SYSTEM_PATH}`);
   });
 
   it("leaves out a variable the host does not have", () => {
-    expect(workerEnv({ PATH: "/bin" })).toEqual({ PATH: "/bin" });
+    expect(workerEnv({ PATH: "/bin" })).toEqual({ PATH: SYSTEM_PATH });
   });
 });
 
@@ -167,6 +169,42 @@ describe("createSupervisedRunner (real supervisor and sandbox, fake command)", (
     const sessions = await new FileSubagentSessionStore(join(s.dir, "state", "subagents", "sessions.json")).list();
     expect(sessions).toHaveLength(1);
     expect(sessions[0]).toMatchObject({ status: "succeeded", profileId: "night-crew-tirion-primary" });
+  });
+
+  it("gives the worker only its own directory, node's and the system directories, never the host PATH", async () => {
+    const hostPath = process.env.PATH;
+    process.env.PATH = `/tmp/night-crew-writable:${hostPath ?? ""}`;
+    const s = setup();
+    const outcome = await s.run({ spec: fake, key: "k1", worktree: s.worktree, prompt: "fix it" }).finally(() => {
+      if (hostPath === undefined) delete process.env.PATH;
+      else process.env.PATH = hostPath;
+    });
+    const seen = JSON.parse(outcome.stdout.split("\n")[0]!) as { path: string };
+    expect(seen.path).toBe(fixedPath(process.execPath));
+    expect(seen.path).not.toContain("night-crew-writable");
+  });
+
+  it("resolves a bare command through the configured binary and puts its directory on the worker PATH", async () => {
+    const dir = tmp();
+    const bin = join(dir, "bin");
+    mkdirSync(bin);
+    const tirion = join(bin, "tirion");
+    writeFileSync(tirion, `#!/bin/sh\nexec "${process.execPath}" "${FAKE}" "$@"\n`, { mode: 0o755 });
+    const worktree = join(dir, "worktrees", "t", "k1");
+    mkdirSync(worktree, { recursive: true });
+    const run = createSupervisedRunner({ stateDir: join(dir, "state"), binaries: { tirion } });
+    const outcome = await run({ spec: { ...fake, command: "tirion", baseArgs: [] }, key: "k1", worktree, prompt: "fix it" });
+    expect(outcome.status).toBe("succeeded");
+    const seen = JSON.parse(outcome.stdout.split("\n")[0]!) as { path: string };
+    expect(seen.path).toBe(fixedPath(tirion, process.execPath));
+    expect(seen.path.split(":")[0]).toBe(bin);
+  });
+
+  it("fails the attempt with a clear message when the worker program cannot be found", async () => {
+    const s = setup();
+    const outcome = await s.run({ spec: { ...fake, command: "night-crew-no-such-worker", baseArgs: [] }, key: "k1", worktree: s.worktree, prompt: "x" });
+    expect(outcome).toMatchObject({ status: "failed", exitCode: 127 });
+    expect(outcome.stderr).toContain('"night-crew-no-such-worker" not found');
   });
 
   it("uses stdout as the answer for a worker that writes no file (Claude Code)", async () => {

@@ -61,7 +61,7 @@ export async function runShift(options: ShiftOptions): Promise<ShiftSummary> {
   const fetchFn: FetchLike = options.fetch ?? ((url, init) => fetch(url, init));
   const ledger = new FileGroupLedger(join(config.stateDir, "groups.json"));
   if (ledger.recovered) logger.log({ agent: "shift", target: "-", step: "load_ledger", outcome: "recovered", detail: "corrupt groups.json moved aside" });
-  const git = options.git ?? createGitRunner();
+  const git = options.git ?? createGitRunner(undefined, config.gitBin);
   const worktrees = new WorktreeManager({
     git,
     logger,
@@ -75,7 +75,7 @@ export async function runShift(options: ShiftOptions): Promise<ShiftSummary> {
         ledger,
         worktrees,
         git,
-        runner: options.worker ?? createSupervisedRunner({ stateDir: config.stateDir }),
+        runner: options.worker ?? createSupervisedRunner({ stateDir: config.stateDir, binaries: { tirion: config.tirionBin, claude: config.claudeBin } }),
         state: new WorkerStateStore(join(config.stateDir, "worker.json")),
         workers: resolveWorkers(config),
         rules,
