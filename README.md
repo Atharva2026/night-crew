@@ -33,12 +33,19 @@ targets.json (priority order) --> shift loop (src/shift.ts)
 - **Target rotation.** Targets run in priority order. The crew moves on when a target's safe queue is empty (or a pass makes no progress, which is always so for the stub). Two failures in a row mark a target unhealthy; it is skipped and retried once at the end of the shift.
 - **Crash safety.** A killed process restarts on the same thread, continues from its last saved round and replays finished tool steps from the journal. A test SIGKILLs a shift mid-run and checks that Scout is not called again.
 - **Encryption key.** Omega encrypts its stores. The key lives in `.omega/store.key` (gitignored) unless you set `OMEGA_HOME` or `OMEGA_STORE_KEY`. Keep it stable between nights.
-- **Logs are committed.** `runs/` is tracked on purpose: it is the record of unattended runs. `state/`, `worktrees/`, `coverage/` and `dist/` are ignored.
+- **Logs are committed.** `runs/` is tracked on purpose: it is the record of unattended runs. `state/`, `workdir/`, `worktrees/`, `coverage/` and `dist/` are ignored.
 
-### Notes for phase 1
+### Phase 1 so far: checkouts and worktrees
+
+The plan for all of phase 1 is in [`docs/plans/phase1.md`](docs/plans/phase1.md).
+
+- **Checkouts.** One clone per target fork at `workdir/<owner>__<repo>` (`--single-branch --filter=blob:none --no-checkout`, from `https://github.com/<repo>.git`). Before each group the crew fetches the branch and resets the local branch to `origin/<branch>`. The upstream repo is never contacted; a target whose fork equals its upstream is refused.
+- **Worktrees.** One per group at `worktrees/<target>/<idempotency-key>`, on branch `night-crew/<rule-short>/<file-slug>-<short-key>` created from `origin/<branch>`. A worktree is removed (`git worktree remove --force`, then `prune`) as soon as its group reaches a final state, and at startup every worktree whose group is final or not in the ledger is removed.
+- **Still to come:** the Tirion worker, caps and commits, retry and fallback, and `fix-one`.
+
+Notes for the rest of phase 1:
 
 - Share one dependency store across worktrees (one pnpm store, one npm cache) so disk use stays flat.
-- Delete each worktree when its group reaches a final state (`pr_open`, `rejected`, `gave_up`, `skipped`).
 - Follow each target's `AGENTS.md` / `CONTRIBUTING.md` (Conventional Commits, English, never `--no-verify`).
 
 ## Setup
