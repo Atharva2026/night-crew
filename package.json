@@ -1,0 +1,37 @@
+{
+  "name": "night-crew",
+  "version": "0.1.0",
+  "description": "Omega agent team that pays down tech debt nightly by fixing open SonarQube Cloud issues.",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22.18.0"
+  },
+  "bin": {
+    "night-crew": "dist/cli.js"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint .",
+    "test": "vitest run",
+    "test:coverage": "vitest run --coverage",
+    "shift": "tsx src/cli.ts shift"
+  },
+  "dependencies": {
+    "@future-agi/omega-core": "1.8.3",
+    "@future-agi/omega-memory": "1.8.3",
+    "@future-agi/omega-sdk": "1.8.3"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "@types/node": "26.6.12",
+    "@vitest/coverage-v8": "5.1.2",
+    "eslint": "10.17.0",
+    "tsx": "4.23.16",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.76.0",
+    "vitest": "5.1.2"
+  }
+}

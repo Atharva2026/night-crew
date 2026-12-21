@@ -8,3 +8,4 @@ worktrees/
 *.log.tmp
 .DS_Store
 coverage/
+dist/
