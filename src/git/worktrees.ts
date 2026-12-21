@@ -64,6 +64,11 @@ function errorText(error: unknown): string {
 export class WorktreeManager {
   constructor(private readonly deps: WorktreeDeps) {}
 
+  /** The target's clone directory when it exists, so git settings can be read from it. */
+  cloneDir(target: Pick<Target, "repo">): string | undefined {
+    return this.deps.checkouts.exists(target.repo) ? this.deps.checkouts.path(target.repo) : undefined;
+  }
+
   path(target: Pick<Target, "repo">, key: string): string {
     return worktreePath(this.deps.worktreesDir, target, key);
   }

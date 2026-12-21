@@ -54,12 +54,13 @@ export type FixerDeps = {
   now?: () => number;
 };
 
-const IDENTITY = {
-  GIT_AUTHOR_NAME: "night-crew",
-  GIT_AUTHOR_EMAIL: "night-crew@users.noreply.github.com",
-  GIT_COMMITTER_NAME: "night-crew",
-  GIT_COMMITTER_EMAIL: "night-crew@users.noreply.github.com",
-};
+/** Thrown by `Fixer.run` when git has no `user.name` or `user.email` to commit as. */
+export class IdentityMissingError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "IdentityMissingError";
+  }
+}
 
 /** How long the primary probe may take. */
 const PROBE_TIMEOUT_MS = 5 * 60_000;
@@ -126,6 +127,7 @@ export class Fixer implements FixerService {
     // Groups a killed run left in `fixing` resume first, then the queue.
     const work = [...ledger.list({ target: target.repo, state: "fixing" }), ...ledger.list({ target: target.repo, state: "queued" })].slice(0, limit);
     const out: FixerOutput = { processed: 0, verifying: 0, rejected: 0, gaveUp: 0 };
+    if (work.length > 0) await this.requireIdentity(target);
     for (const group of work) {
       const final = await this.processGroup(target, group);
       out.processed++;
@@ -134,6 +136,23 @@ export class Fixer implements FixerService {
       else out.gaveUp++;
     }
     return out;
+  }
+
+  /**
+   * Commits are made as whoever git is configured as; the code never invents an identity. Fails before
+   * any group changes when `user.name` or `user.email` is empty.
+   */
+  private async requireIdentity(target: Target): Promise<void> {
+    const cwd = this.deps.worktrees.cloneDir(target);
+    const missing: string[] = [];
+    for (const key of ["user.name", "user.email"]) {
+      const value = await this.deps.git(["config", key], cwd === undefined ? {} : { cwd }).catch(() => "");
+      if (value.trim() === "") missing.push(key);
+    }
+    if (missing.length === 0) return;
+    const message = `identity_missing: git ${missing.join(" and ")} not configured: set it with \`git config --global ${missing[0]} <value>\` so fix commits use your identity`;
+    this.deps.logger.log({ agent: "fixer", target: target.repo, issueKeys: [], step: "identity_missing", outcome: "error", detail: message });
+    throw new IdentityMissingError(message);
   }
 
   private log(target: LogTarget, group: Pick<GroupRecord, "issueKeys">, entry: Omit<LogEntry, "agent" | "target" | "issueKeys">): void {
@@ -219,7 +238,7 @@ export class Fixer implements FixerService {
     const label = record.files.length > 1 ? `${record.files[0]} and ${record.files.length - 1} more` : (record.files[0] ?? "group");
     const message = `fix(sonar): resolve ${record.rule} in ${label}`;
     const committing = performance.now();
-    await git(["commit", "--no-verify", "--no-gpg-sign", "-m", message], { cwd: path, env: IDENTITY });
+    await git(["commit", "--no-verify", "--no-gpg-sign", "-m", message], { cwd: path });
     const commit = (await git(["rev-parse", "HEAD"], { cwd: path })).trim();
     const saved = ledger.update(record.key, { step: "committed", commit, diff });
     ledger.transition(record.key, "verifying");

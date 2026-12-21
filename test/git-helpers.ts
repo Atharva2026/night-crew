@@ -11,7 +11,7 @@ import { targets } from "./helpers.js";
 export const FABRIC = targets[0]!;
 export const SHA = "0123456789abcdef0123456789abcdef01234567";
 
-export type Call = { args: string[]; cwd: string | undefined };
+export type Call = { args: string[]; cwd: string | undefined; env: Record<string, string> | undefined };
 export type Handler = (call: Call) => string | Promise<string>;
 
 /**
@@ -27,6 +27,7 @@ export function fakeGit(overrides: Record<string, Handler> = {}) {
       mkdirSync(join(args.at(-1)!, ".git"), { recursive: true });
       return "";
     },
+    config: () => "configured\n",
     "remote get-url": () => "https://github.com/Atharva2026/fabric.js.git\n",
     "rev-parse": () => `${SHA}\n`,
     "worktree add": ({ args }) => {
@@ -44,7 +45,7 @@ export function fakeGit(overrides: Record<string, Handler> = {}) {
     "worktree list": () => [...registered].map((p) => `worktree ${p}\nHEAD ${SHA}\nbranch refs/heads/x\n`).join("\n"),
   };
   const git: GitRunner = async (args: string[], options: GitOptions = {}) => {
-    const call: Call = { args, cwd: options.cwd };
+    const call: Call = { args, cwd: options.cwd, env: options.env };
     calls.push(call);
     const key = args[0] === "worktree" || args[0] === "remote" ? `${args[0]} ${args[1]}` : args[0]!;
     const handler = overrides[key] ?? defaults[key];

@@ -2,10 +2,14 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
+import { Fixer, IdentityMissingError } from "../src/agents/fixer.js";
 import { GitError, createGitRunner } from "../src/git/runner.js";
 import { FileGroupLedger } from "../src/state/ledger.js";
+import { WorkerStateStore } from "../src/worker/state.js";
+import { PRIMARY, FIXED } from "./fixer-helpers.js";
 import { group, makeManagers } from "./git-helpers.js";
+import { rules } from "./helpers.js";
 
 const git = (cwd: string, ...args: string[]) =>
   execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { cwd, encoding: "utf8" }).trim();
@@ -34,6 +38,75 @@ function makeFork() {
   };
   return { bare, push, head: () => git(seed, "rev-parse", "HEAD") };
 }
+
+const ENV_KEYS = ["GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM", "GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL"] as const;
+const savedEnv = Object.fromEntries(ENV_KEYS.map((k) => [k, process.env[k]]));
+
+/** Points git's global config at a temp file (empty when `identity` is undefined) and clears any identity env. */
+function useGlobalConfig(identity?: { name: string; email: string }): void {
+  const file = join(mkdtempSync(join(tmpdir(), "nc-gitconfig-")), "gitconfig");
+  writeFileSync(file, identity === undefined ? "" : `[user]\n\tname = ${identity.name}\n\temail = ${identity.email}\n`);
+  for (const k of ENV_KEYS) delete process.env[k];
+  process.env.GIT_CONFIG_GLOBAL = file;
+  process.env.GIT_CONFIG_NOSYSTEM = "1";
+}
+
+afterEach(() => {
+  for (const k of ENV_KEYS) {
+    if (savedEnv[k] === undefined) delete process.env[k];
+    else process.env[k] = savedEnv[k];
+  }
+});
+
+/** A Fixer on real git whose "worker" edits a.txt, with one queued group. */
+function realFixer() {
+  const fork = makeFork();
+  const m = makeManagers(createGitRunner(), () => fork.bare);
+  const ledger = new FileGroupLedger(join(m.dir, "state", "groups.json"));
+  ledger.enqueue({ key: "g1", target: target.repo, rule: "typescript:S7773", files: ["a.txt"], issueKeys: ["g1-i1"], lines: 1 });
+  const fixer = new Fixer({
+    logger: m.logger,
+    ledger,
+    worktrees: m.worktrees,
+    git: createGitRunner(),
+    runner: async (input) => {
+      writeFileSync(join(input.worktree, "a.txt"), "fixed\n");
+      return FIXED;
+    },
+    state: new WorkerStateStore(join(m.dir, "worker.json")),
+    workers: { primary: PRIMARY, fallback: undefined },
+    rules: { ...rules, ruleNames: {} },
+    fetch: async () => {
+      throw new Error("offline");
+    },
+    targets: [target],
+    config: { backoffMinutes: [1], fallbackAfterFailures: 2, fallbackProbeMinutes: 30, ollamaBaseUrl: "http://ollama" },
+  });
+  return { fixer, ledger, worktreePath: m.worktrees.path(target, "g1") };
+}
+
+describe("real git: the fix commit's identity", () => {
+  it("is authored and committed by the configured identity, with no trailers", async () => {
+    useGlobalConfig({ name: "Real Owner", email: "owner@example.org" });
+    const { fixer, ledger, worktreePath } = realFixer();
+    expect(await fixer.run(target.repo)).toMatchObject({ processed: 1, verifying: 1 });
+    const sha = ledger.get("g1")!.commit!;
+    const fields = git(worktreePath, "log", "-1", "--format=%an|%ae|%cn|%ce", sha);
+    expect(fields).toBe("Real Owner|owner@example.org|Real Owner|owner@example.org");
+    const body = git(worktreePath, "log", "-1", "--format=%B", sha);
+    expect(body).toBe("fix(sonar): resolve typescript:S7773 in a.txt");
+    expect(body).not.toMatch(/co-authored-by|signed-off-by|generated|claude|tirion|night-crew/i);
+  });
+
+  it("fails with identity_missing and leaves the ledger alone when git has no identity", async () => {
+    useGlobalConfig();
+    const { fixer, ledger } = realFixer();
+    const error = await fixer.run(target.repo).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(IdentityMissingError);
+    expect((error as Error).message).toMatch(/^identity_missing: git user\.name and user\.email not configured/);
+    expect(ledger.get("g1")).toMatchObject({ state: "queued" });
+  });
+});
 
 describe("real git", () => {
   it("clones, resets to the new origin tip before each group, and makes and removes worktrees", async () => {

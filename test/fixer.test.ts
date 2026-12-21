@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { FIXER_TOOL_NAME, PreflightError, createFixerTool, parseNumstat } from "../src/agents/fixer.js";
+import { FIXER_TOOL_NAME, IdentityMissingError, PreflightError, createFixerTool, parseNumstat } from "../src/agents/fixer.js";
 import { FABRIC, SHA } from "./git-helpers.js";
 import { FALLBACK, FIXED, LIMITED, done, failed, harness } from "./fixer-helpers.js";
 
@@ -37,6 +37,8 @@ describe("Fixer: a fixed group", () => {
     const commit = h.fake.calls.find((c) => c.args[0] === "commit")!;
     expect(commit.args).toEqual(["commit", "--no-verify", "--no-gpg-sign", "-m", "fix(sonar): resolve typescript:S7773 in src/util/misc.ts"]);
     expect(commit.args.join(" ")).not.toMatch(/trailer|Co-authored|Signed-off/i);
+    expect(commit.args).not.toContain("--author");
+    expect(commit.env).toBeUndefined(); // no identity is injected: git uses the configured one
     expect(h.commands()).toContain("add -A");
     expect(h.commands()).toContain("-c core.quotepath=off diff --cached --numstat --no-renames");
   });
@@ -80,6 +82,36 @@ describe("Fixer: a fixed group", () => {
       durationMs: 1200,
     });
     expect(rows.find((r) => r.step === "committed")).toMatchObject({ worker: "primary", model: "claude-sonnet" });
+  });
+});
+
+describe("Fixer: git identity", () => {
+  it.each([
+    ["user.name", { config: ({ args }: { args: string[] }) => (args[1] === "user.name" ? "\n" : "me@example.com\n") }],
+    ["user.email", { config: ({ args }: { args: string[] }) => (args[1] === "user.email" ? "" : "Me\n") }],
+  ])("fails loudly and changes nothing when %s is empty", async (key, gitOverrides) => {
+    const h = harness({ script: () => FIXED, gitOverrides });
+    const error = await h.fixer.run(FABRIC.repo).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(IdentityMissingError);
+    expect((error as Error).message).toMatch(new RegExp(`^identity_missing: git ${key.replace(".", "\\.")} not configured`));
+    expect(h.group()).toMatchObject({ state: "queued" });
+    expect(h.group().step).toBeUndefined();
+    expect(h.runs).toHaveLength(0);
+    expect(h.commands().some((c) => c.startsWith("commit"))).toBe(false);
+    expect(h.rows().find((r) => r.step === "identity_missing")).toMatchObject({ agent: "fixer", outcome: "error", target: FABRIC.repo });
+  });
+
+  it("treats a failing `git config` (unset key) as missing", async () => {
+    const h = harness({
+      script: () => FIXED,
+      gitOverrides: {
+        config: () => {
+          throw new Error("git config user.name failed (1)");
+        },
+      },
+    });
+    await expect(h.fixer.run(FABRIC.repo)).rejects.toBeInstanceOf(IdentityMissingError);
+    expect(h.group()).toMatchObject({ state: "queued" });
   });
 });
 

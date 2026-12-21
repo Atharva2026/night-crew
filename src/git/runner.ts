@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 
-export type GitOptions = { cwd?: string; /** Extra environment variables for this call, such as the commit identity. */ env?: Record<string, string> };
+export type GitOptions = { cwd?: string; /** Extra environment variables for this call. */ env?: Record<string, string> };
 
 /** Runs `git <args>` and resolves with stdout. A non-zero exit rejects with a `GitError`. */
 export type GitRunner = (args: string[], options?: GitOptions) => Promise<string>;
