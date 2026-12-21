@@ -26,6 +26,8 @@ describe("loadConfig", () => {
     expect(c.sonarToken).toBeUndefined();
     expect(c.stateDir).toBe("/work/state");
     expect(c.runsDir).toBe("/work/runs");
+    expect(c.workdirDir).toBe("/work/workdir");
+    expect(c.worktreesDir).toBe("/work/worktrees");
     expect(c.provider).toBe("cli");
     expect(c.cliWorker).toBe("tirion");
     expect(c.anthropicApiKeyConfigured).toBe(false);
@@ -37,6 +39,8 @@ describe("loadConfig", () => {
         SONAR_BASE_URL: "https://sq.example/",
         SONAR_TOKEN: "  tok ",
         STATE_DIR: "s",
+        WORKDIR_DIR: "clones",
+        WORKTREES_DIR: "/tmp/wt",
         MODEL_PROVIDER: "ollama",
         CLI_WORKER: "",
         ANTHROPIC_API_KEY: "x",
@@ -46,6 +50,8 @@ describe("loadConfig", () => {
     expect(c.sonarBaseUrl).toBe("https://sq.example");
     expect(c.sonarToken).toBe("tok");
     expect(c.stateDir).toBe("/w/s");
+    expect(c.workdirDir).toBe("/w/clones");
+    expect(c.worktreesDir).toBe("/tmp/wt");
     expect(c.provider).toBe("ollama");
     expect(c.cliWorker).toBe("tirion");
     expect(c.anthropicApiKeyConfigured).toBe(true);

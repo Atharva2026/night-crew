@@ -13,6 +13,10 @@ export type Config = {
   rulesFile: string;
   stateDir: string;
   runsDir: string;
+  /** One clone per target lives here, as <owner>__<repo>. */
+  workdirDir: string;
+  /** One git worktree per issue group lives here, as <target>/<key>. */
+  worktreesDir: string;
   provider: ProviderKind;
   cliWorker: CliWorker;
   ollamaBaseUrl: string;
@@ -62,6 +66,8 @@ export function loadConfig(env: EnvMap, cwd: string = process.cwd()): Config {
     rulesFile: path("RULES_FILE", "rules.json"),
     stateDir: path("STATE_DIR", "state"),
     runsDir: path("RUNS_DIR", "runs"),
+    workdirDir: path("WORKDIR_DIR", "workdir"),
+    worktreesDir: path("WORKTREES_DIR", "worktrees"),
     provider: oneOf("MODEL_PROVIDER", env.MODEL_PROVIDER, PROVIDERS, "cli"),
     cliWorker: oneOf("CLI_WORKER", env.CLI_WORKER, WORKERS, "tirion"),
     ollamaBaseUrl: nonEmpty(env.OLLAMA_BASE_URL) ?? "http://localhost:11434",

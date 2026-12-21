@@ -5,6 +5,7 @@ node_modules/
 /.omega/
 /state/
 /worktrees/
+/workdir/
 *.log.tmp
 .DS_Store
 coverage/

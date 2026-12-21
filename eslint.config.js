@@ -3,7 +3,7 @@ import tseslint from "typescript-eslint";
 
 export default tseslint.config(
   {
-    ignores: ["dist/", "coverage/", "node_modules/", "state/", "runs/", "worktrees/"],
+    ignores: ["dist/", "coverage/", "node_modules/", "state/", "runs/", "worktrees/", "workdir/"],
   },
   js.configs.recommended,
   ...tseslint.configs.recommended,

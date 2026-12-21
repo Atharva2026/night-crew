@@ -75,6 +75,9 @@ npm run test:coverage   # vitest + v8, writes coverage/lcov.info, fails below 80
 - `targets.json`: repos, upstreams, SonarQube project keys, branches and install/test/lint commands.
 - `rules.json`: rule allowlist, denied rules, denied paths and file names, group caps.
 - `.env`: see `.env.example` (Sonar URL, org and optional token, directories, provider switch).
+  - `WORKDIR_DIR` (default `workdir`): one clone per target, `<owner>__<repo>`.
+  - `WORKTREES_DIR` (default `worktrees`): one git worktree per issue group, `<target>/<idempotency-key>`.
+  - Both are relative to the repo root like `STATE_DIR`, and gitignored.
 
 ## CI
 
