@@ -1,0 +1,155 @@
+import { createHash } from "node:crypto";
+import { tool, type JsonValue } from "@future-agi/omega-core";
+import type { Rules } from "../config/rules.js";
+import type { FileGroupLedger } from "../state/ledger.js";
+import type { ScoutIssue } from "./scout.js";
+
+export type IssueGroup = {
+  /** Idempotency key. */
+  key: string;
+  rule: string;
+  files: string[];
+  issueKeys: string[];
+  /** Estimated changed lines: the sum of the issues' line spans. */
+  lines: number;
+  issues: ScoutIssue[];
+};
+
+export type Rejection = { issueKeys: string[]; reason: string };
+
+export type TriageResult = {
+  groups: IssueGroup[];
+  rejected: Rejection[];
+};
+
+export type TriageOptions = {
+  projectKey: string;
+  /** True for a group key that already has a final or in-flight state, so it is not queued again. */
+  isHandled?: (key: string) => boolean;
+};
+
+function ruleId(rule: string): string {
+  return rule.slice(rule.indexOf(":") + 1);
+}
+
+function basename(path: string): string {
+  return path.slice(path.lastIndexOf("/") + 1);
+}
+
+/** Why an issue is off limits, or undefined when it is safe to work on. */
+export function rejectionReason(issue: ScoutIssue, rules: Rules): string | undefined {
+  if (rules.denyRules.includes(ruleId(issue.rule))) return `rule ${ruleId(issue.rule)} is never touched`;
+  if (!rules.allowlist.includes(issue.rule)) return "rule not on the allowlist";
+  if (rules.denyPathPrefixes.some((p) => issue.file.startsWith(p))) return "path is off limits";
+  if (rules.denyFileNames.includes(basename(issue.file))) return "lockfile or other off-limits file";
+  return undefined;
+}
+
+export function groupKey(projectKey: string, files: string[], rule: string, issueKeys: string[]): string {
+  const material = [projectKey, [...files].sort().join(","), rule, [...issueKeys].sort().join(",")].join("|");
+  return createHash("sha256").update(material).digest("hex").slice(0, 16);
+}
+
+/**
+ * Triage: keep allowlisted issues outside the off-limits paths, group them by file and rule
+ * (one PR per file per rule), and split a group so it stays within the line cap. A group never
+ * spans more files than the file cap; with one file per group that holds by construction.
+ */
+export function triage(issues: readonly ScoutIssue[], rules: Rules, options: TriageOptions): TriageResult {
+  const rejected: Rejection[] = [];
+  const buckets = new Map<string, ScoutIssue[]>();
+  for (const issue of issues) {
+    const reason = rejectionReason(issue, rules);
+    if (reason !== undefined) {
+      rejected.push({ issueKeys: [issue.key], reason });
+      continue;
+    }
+    const id = `${issue.file}\u0000${issue.rule}`;
+    const bucket = buckets.get(id);
+    if (bucket) bucket.push(issue);
+    else buckets.set(id, [issue]);
+  }
+
+  const groups: IssueGroup[] = [];
+  for (const bucket of buckets.values()) {
+    bucket.sort((a, b) => a.startLine - b.startLine || a.key.localeCompare(b.key));
+    let current: ScoutIssue[] = [];
+    let lines = 0;
+    const flush = () => {
+      if (current.length > 0) groups.push(makeGroup(options.projectKey, current, lines));
+      current = [];
+      lines = 0;
+    };
+    for (const issue of bucket) {
+      if (issue.lines > rules.maxLinesPerGroup) {
+        rejected.push({ issueKeys: [issue.key], reason: `needs ${issue.lines} lines, over the cap of ${rules.maxLinesPerGroup}` });
+        continue;
+      }
+      if (lines + issue.lines > rules.maxLinesPerGroup) flush();
+      current.push(issue);
+      lines += issue.lines;
+    }
+    flush();
+  }
+
+  const kept: IssueGroup[] = [];
+  for (const group of groups) {
+    if (group.files.length > rules.maxFilesPerGroup) {
+      rejected.push({ issueKeys: group.issueKeys, reason: `touches ${group.files.length} files, over the cap of ${rules.maxFilesPerGroup}` });
+    } else if (options.isHandled?.(group.key)) {
+      rejected.push({ issueKeys: group.issueKeys, reason: "group already handled" });
+    } else {
+      kept.push(group);
+    }
+  }
+  kept.sort((a, b) => a.files[0]!.localeCompare(b.files[0]!) || a.rule.localeCompare(b.rule) || a.issues[0]!.startLine - b.issues[0]!.startLine);
+  return { groups: kept, rejected };
+}
+
+function makeGroup(projectKey: string, issues: ScoutIssue[], lines: number): IssueGroup {
+  const files = [...new Set(issues.map((i) => i.file))];
+  const rule = issues[0]!.rule;
+  const issueKeys = issues.map((i) => i.key);
+  return { key: groupKey(projectKey, files, rule, issueKeys), rule, files, issueKeys, lines, issues };
+}
+
+export const TRIAGE_TOOL_NAME = "triage_pick_issues";
+
+export type TriageToolOutput = TriageResult & { target: string; projectKey: string; enqueued: number };
+
+/**
+ * The workflow tool around `triage`. It records each new group as `queued` in the ledger.
+ * Re-running it on the same input enqueues nothing new, so a resume cannot duplicate work.
+ */
+export function createTriageTool(rules: Rules, ledger: FileGroupLedger) {
+  return tool({
+    name: TRIAGE_TOOL_NAME,
+    description: "Pick the safe SonarQube issues, group them by file and rule, and queue the groups.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        target: { type: "string" },
+        projectKey: { type: "string" },
+        issues: { type: "array", items: { type: "object" } },
+      },
+      required: ["target", "projectKey", "issues"],
+    },
+    annotations: { idempotent: true },
+    mutating: true,
+    execute: ({ target, projectKey, issues }: { target: string; projectKey: string; issues: JsonValue }) => {
+      const result = triage(issues as unknown as ScoutIssue[], rules, {
+        projectKey,
+        isHandled: (key) => {
+          const existing = ledger.get(key);
+          return existing !== undefined && existing.state !== "queued";
+        },
+      });
+      let enqueued = 0;
+      for (const g of result.groups) {
+        if (ledger.enqueue({ key: g.key, target, rule: g.rule, files: g.files, issueKeys: g.issueKeys, lines: g.lines })) enqueued++;
+      }
+      const output: TriageToolOutput = { ...result, target, projectKey, enqueued };
+      return output as unknown as JsonValue;
+    },
+  });
+}
