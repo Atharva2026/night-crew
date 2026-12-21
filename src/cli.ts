@@ -20,30 +20,43 @@ export type CliOptions = {
   shift?: Partial<Pick<ShiftOptions, "git" | "worker" | "sleep">>;
 };
 
-const USAGE = "usage: night-crew shift [--date YYYY-MM-DD] [--target owner/name] [--dry-run]";
+const USAGE =
+  "usage: night-crew shift [--date YYYY-MM-DD] [--target owner/name] [--dry-run]\n" +
+  "       night-crew fix-one --target owner/name [--limit N] [--dry-run]";
 
-export type CliArgs = { command: string | undefined; date: string | undefined; target: string | undefined; dryRun: boolean };
+export type CliArgs = {
+  command: string | undefined;
+  date: string | undefined;
+  target: string | undefined;
+  dryRun: boolean;
+  limit?: number | undefined;
+};
 
 export function parseArgs(argv: string[]): CliArgs {
   const [command, ...rest] = argv;
   let date: string | undefined;
   let target: string | undefined;
   let dryRun = false;
+  let limit: number | undefined;
   for (let i = 0; i < rest.length; i++) {
     const flag = rest[i];
     const value = rest[i + 1];
     if (flag === "--dry-run") {
       dryRun = true;
-    } else if ((flag === "--date" || flag === "--target") && value !== undefined && !value.startsWith("--")) {
+    } else if ((flag === "--date" || flag === "--target" || flag === "--limit") && value !== undefined && !value.startsWith("--")) {
       if (flag === "--date") date = value;
-      else target = value;
+      else if (flag === "--target") target = value;
+      else {
+        if (!/^[1-9]\d*$/.test(value)) throw new Error(`--limit must be a positive integer (got ${value})`);
+        limit = Number(value);
+      }
       i++;
     } else {
       throw new Error(`unknown or incomplete argument: ${flag}`);
     }
   }
   if (date !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error(`--date must be YYYY-MM-DD (got ${date})`);
-  return { command, date, target, dryRun };
+  return { command, date, target, dryRun, ...(limit === undefined ? {} : { limit }) };
 }
 
 /**
@@ -65,10 +78,13 @@ export async function runCli(argv: string[], options: CliOptions = {}): Promise<
   const cwd = options.cwd ?? process.cwd();
   try {
     const args = parseArgs(argv);
-    if (args.command !== "shift") {
+    const fixOne = args.command === "fix-one";
+    if (args.command !== "shift" && !fixOne) {
       io.err(USAGE);
       return 2;
     }
+    if (fixOne && args.target === undefined) throw new Error("fix-one needs --target owner/name");
+    if (!fixOne && args.limit !== undefined) throw new Error("--limit only applies to fix-one");
     const env = options.env ?? { ...readEnvFile(join(cwd, ".env")), ...process.env };
     const config = loadConfig(env, cwd);
     ensureOmegaHome(env, cwd);
@@ -77,7 +93,9 @@ export async function runCli(argv: string[], options: CliOptions = {}): Promise<
     if (selected.length === 0) throw new Error(`no target named ${args.target} in ${config.targetsFile}`);
     const now = options.now ?? (() => new Date());
     const logger = new RunLogger(config.runsDir, now);
-    const date = args.date ?? now().toISOString().slice(0, 10);
+    const day = args.date ?? now().toISOString().slice(0, 10);
+    // A finished pass of one date is reused by design; every manual fix-one run is its own pass.
+    const date = fixOne ? `${day}-fix-one-${now().getTime()}` : day;
     const summary = await runShift({
       config: { ...config, sonarOrg: env.SONAR_ORG ? config.sonarOrg : organization },
       targets: selected,
@@ -87,6 +105,7 @@ export async function runCli(argv: string[], options: CliOptions = {}): Promise<
       date,
       ...(options.fetch ? { fetch: options.fetch } : {}),
       dryRun: args.dryRun || options.dryRun === true,
+      ...(fixOne ? { maxPasses: 1, fixLimit: args.limit ?? 1 } : {}),
       ...options.shift,
     });
     io.out(formatSummary(summary));

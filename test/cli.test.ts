@@ -35,6 +35,11 @@ describe("parseArgs", () => {
     });
   });
 
+  it("parses --limit and rejects a bad one", () => {
+    expect(parseArgs(["fix-one", "--target", "a/b", "--limit", "3"])).toMatchObject({ command: "fix-one", target: "a/b", limit: 3 });
+    for (const bad of ["0", "-1", "two", "1.5"]) expect(() => parseArgs(["fix-one", "--limit", bad])).toThrow(/--limit/);
+  });
+
   it.each([[["shift", "--bogus"]], [["shift", "--date"]], [["shift", "--date", "--target"]], [["shift", "--date", "tomorrow"]]])("rejects %j", (argv) => {
     expect(() => parseArgs(argv)).toThrow();
   });
@@ -53,6 +58,14 @@ describe("runCli", () => {
     const h = harness();
     expect(await h.run(["shift", "--target", "Atharva2026/fabric.js", "--date", "2026-12-25"])).toBe(0);
     expect(readdirSync(join(h.cwd, "state"))).toContain("health-2026-12-25.json");
+  });
+
+  it("fix-one needs a target and --limit belongs to fix-one", async () => {
+    const h = harness();
+    expect(await h.run(["fix-one"])).toBe(1);
+    expect(h.err[0]).toMatch(/fix-one needs --target/);
+    expect(await h.run(["shift", "--limit", "2"])).toBe(1);
+    expect(h.err[1]).toMatch(/only applies to fix-one/);
   });
 
   it("prints usage for an unknown command", async () => {

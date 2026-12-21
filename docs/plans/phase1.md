@@ -23,7 +23,7 @@ Built in three short sessions. Each ends with lint, build and `test:coverage` gr
 - Failure classes: transient (`provider stream failed`, `Claude Code stopped before it answered`, rate or usage limit text) versus permanent. Transient failures are not counted against the group: log `waiting_for_model`, back off 1, 5, 15, then every 30 minutes (configurable), retry the same step. The wait state is persisted, so a restart resumes it without a human.
 - Checkpoints per group (`worktree_ready`, `tirion_done`, `committed`) in the ledger. After a kill the Fixer resumes at the last saved step and never re-runs Tirion for a group at `committed` or a final state (tested).
 - Worker profiles from `workers.json` or `.env`: primary Tirion on the Claude subscription; fallback Tirion with `--build-provider-profile ollama --build-base-model gemma4:12b --no-memory-auto-save --timeout 1800`. Two transient failures in a row switch to the fallback (`switched_to_fallback`), but only if `GET /api/tags` on Ollama answers. While on the fallback, probe the primary every 30 minutes with a tiny prompt and switch back when it answers. The ledger and JSONL record which worker and model made each fix. Caps and checks stay identical.
-- `npm run fix-one -- --target <repo> [--limit 1]`: Scout, Triage and the Fixer for at most N groups of one target, then stop.
+- `npm run fix-one -- --target <repo> [--limit 1]`: Scout, Triage and the Fixer for at most N groups of one target, then stop (one pass, default limit 1, each run its own pass).
 - Tests use fakes throughout (fake git runner, fake subagent command that prints a canned answer), with coverage above 80% and a clean SonarQube gate.
 
 ## Decisions

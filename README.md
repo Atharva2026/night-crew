@@ -47,7 +47,8 @@ The plan for all of phase 1 is in [`docs/plans/phase1.md`](docs/plans/phase1.md)
 - **Usage limits.** Failures like "provider stream failed", "Claude Code stopped before it answered", rate and usage limits are transient: they are not counted against the group, are logged as `waiting_for_model`, and the same step is retried after 1, 5, 15, then every 30 minutes (`WORKER_BACKOFF_MINUTES`). The wait is saved in `state/worker.json` and survives a restart.
 - **Ollama fallback.** After `FALLBACK_AFTER_FAILURES` (2) transient failures in a row, the Fixer switches to Tirion on local Ollama (`gemma4:12b`, 30-minute timeout, same caps) and logs `switched_to_fallback`. While on it, it probes the primary with a tiny prompt every `FALLBACK_PROBE_MINUTES` (30) and switches back when it answers. If `GET <OLLAMA_BASE_URL>/api/tags` fails, the fallback is skipped and the crew keeps waiting. `workers.json` (`WORKERS_FILE`) may override either profile: `{ "primary": {...}, "fallback": {...} | null }`.
 - **Dry run.** `npm run shift -- --dry-run` keeps the old stub: it logs what would be fixed and changes nothing.
-- **Still to come:** `fix-one` and the Verifier.
+- **fix-one.** `npm run fix-one -- --target <owner/name> [--limit 1] [--dry-run]` runs Scout, Triage and the Fixer for one target, takes at most N groups (default 1) in a single pass, and stops. Every run is its own pass, so it can be repeated on the same day.
+- **Still to come:** the Verifier.
 
 Notes for the rest of phase 1:
 

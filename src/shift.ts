@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import { Fixer } from "./agents/fixer.js";
+import { Fixer, type FixerService } from "./agents/fixer.js";
 import type { Config } from "./config/env.js";
 import type { Rules } from "./config/rules.js";
 import { targetSlug, type Target } from "./config/targets.js";
@@ -28,6 +28,8 @@ export type ShiftOptions = {
   knownTargets?: Target[];
   /** Upper bound on passes per target per shift. */
   maxPasses?: number;
+  /** Upper bound on groups the Fixer takes per pass (fix-one). */
+  fixLimit?: number;
   /** Log what the Fixer would do and change nothing: no worktrees, no worker, no commits. */
   dryRun?: boolean;
   /** Runs one worker attempt. Defaults to the supervised Tirion (or Claude Code) worker; tests inject a fake. */
@@ -90,7 +92,9 @@ export async function runShift(options: ShiftOptions): Promise<ShiftSummary> {
         ...(options.sleep ? { sleep: options.sleep } : {}),
         ...(options.now ? { now: options.now } : {}),
       });
-  const runner = new NightShiftRunner({ stateDir: config.stateDir, logger, ledger, ctx, source: client, rules, fetch: fetchFn, ...(fixer ? { fixer } : {}) });
+  const limit = options.fixLimit;
+  const limited: FixerService | undefined = fixer && limit !== undefined ? { run: (target, n = Infinity) => fixer.run(target, Math.min(n, limit)) } : fixer;
+  const runner = new NightShiftRunner({ stateDir: config.stateDir, logger, ledger, ctx, source: client, rules, fetch: fetchFn, ...(limited ? { fixer: limited } : {}) });
   const maxPasses = options.maxPasses ?? 20;
   const outcomes: ShiftSummary["outcomes"] = [];
 

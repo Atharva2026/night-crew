@@ -17,7 +17,8 @@
     "lint": "eslint .",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
-    "shift": "tsx src/main.ts shift"
+    "shift": "tsx src/main.ts shift",
+    "fix-one": "tsx src/main.ts fix-one"
   },
   "dependencies": {
     "@future-agi/omega-core": "1.8.3",

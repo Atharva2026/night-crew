@@ -66,6 +66,41 @@ describe("runShift with the real Fixer", () => {
     expect(readJsonl(config.runsDir).some((r) => r.outcome === "waiting_for_model")).toBe(true);
   });
 
+  it("fix-one runs Scout, Triage and the Fixer for at most N groups of one target, and again on the same day", async () => {
+    const web = fakeWeb({ issues: { [FABRIC]: [sonarIssue(FABRIC, 1), sonarIssue(FABRIC, 2), sonarIssue(FABRIC, 3)] } });
+    const cwd = mkdtempSync(join(tmpdir(), "nc-fix-one-"));
+    let changed = "src/file1.ts";
+    const git = fakeGit({ "-c": () => `1\t1\t${changed}\n` });
+    let calls = 0;
+    const out: string[] = [];
+    const run = (argv: string[]) =>
+      runCli(argv, {
+        cwd,
+        env: { TARGETS_FILE: join(ROOT, "targets.json"), RULES_FILE: join(ROOT, "rules.json") },
+        io: { out: (l) => out.push(l), err: (l) => out.push(`err: ${l}`) },
+        fetch: web.fetch,
+        now: () => new Date(Date.now()),
+        shift: {
+          git: git.git,
+          worker: async ({ prompt }) => {
+            calls++;
+            changed = /src\/file\d\.ts/.exec(prompt)![0];
+            return FIXED;
+          },
+        },
+      });
+    const states = () => new FileGroupLedger(join(cwd, "state", "groups.json")).list().map((g) => g.state).sort();
+
+    expect(await run(["fix-one", "--target", "Atharva2026/fabric.js"])).toBe(0);
+    expect(calls).toBe(1);
+    expect(states()).toEqual(["queued", "verifying"]);
+    expect(out).toEqual(["Atharva2026/fabric.js: pass_limit after 1 pass(es)"]);
+
+    expect(await run(["fix-one", "--target", "Atharva2026/fabric.js", "--limit", "5"])).toBe(0);
+    expect(calls).toBe(2);
+    expect(states()).toEqual(["verifying", "verifying"]);
+  });
+
   it("is wired through the CLI: --dry-run keeps the stub, otherwise the Fixer runs", async () => {
     const web = fakeWeb({ issues: { [FABRIC]: [sonarIssue(FABRIC, 1)] } });
     const cwd = mkdtempSync(join(tmpdir(), "nc-cli-fix-"));
