@@ -7,7 +7,7 @@ export type SonarIssue = {
   textRange?: { startLine: number; endLine: number };
 };
 
-export type FetchLike = (url: string, init?: { headers?: Record<string, string>; signal?: AbortSignal }) => Promise<{
+export type FetchLike = (url: string, init?: { headers?: Record<string, string>; signal?: AbortSignal; method?: string; body?: string }) => Promise<{
   ok: boolean;
   status: number;
   statusText?: string;

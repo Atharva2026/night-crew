@@ -17,14 +17,18 @@ export type LogEntry = {
   /** Tokens the worker reported on its final "tirion: completed" line, when it printed one. */
   tokensIn?: number;
   tokensOut?: number;
+  /** Open SonarQube issues of the target, on `sonar_open_issues` lines (the Reporter's before and after). */
+  openIssues?: number;
 };
 
-type OptionalField = "detail" | "worker" | "model" | "tokensIn" | "tokensOut";
+type OptionalField = "detail" | "worker" | "model" | "tokensIn" | "tokensOut" | "openIssues";
 
 export type LogRecord = Required<Omit<LogEntry, OptionalField>> & { time: string } & Pick<LogEntry, OptionalField>;
 
 /** Writes every step to runs/<date>.log (human) and runs/<date>.jsonl (machine). */
 export class RunLogger {
+  private readonly listeners = new Set<(record: LogRecord) => void>();
+
   constructor(
     private readonly dir: string,
     private readonly now: () => Date = () => new Date(),
@@ -48,11 +52,21 @@ export class RunLogger {
       ...(entry.model === undefined ? {} : { model: entry.model }),
       ...(entry.tokensIn === undefined ? {} : { tokensIn: entry.tokensIn }),
       ...(entry.tokensOut === undefined ? {} : { tokensOut: entry.tokensOut }),
+      ...(entry.openIssues === undefined ? {} : { openIssues: entry.openIssues }),
     };
     const base = join(this.dir, at.toISOString().slice(0, 10));
     appendFileSync(`${base}.log`, `${formatLine(record)}\n`);
     appendFileSync(`${base}.jsonl`, `${JSON.stringify(record)}\n`);
+    for (const listener of this.listeners) listener(record);
     return record;
+  }
+
+  /** Calls `listener` with every record after it is written. Returns a function that stops it. */
+  subscribe(listener: (record: LogRecord) => void): () => void {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
   }
 
   /** Runs `fn`, logs its outcome and duration ("ok" or "error: ..."), and rethrows errors. */
@@ -75,5 +89,6 @@ export function formatLine(r: LogRecord): string {
   const detail = r.detail === undefined ? "" : ` | ${r.detail}`;
   const worker = r.worker === undefined ? "" : ` worker=${r.worker}${r.model === undefined ? "" : `/${r.model}`}`;
   const tokens = r.tokensIn === undefined && r.tokensOut === undefined ? "" : ` tokens=${r.tokensIn ?? 0}/${r.tokensOut ?? 0}`;
-  return `${r.time} [${r.agent}] target=${r.target} issues=${keys} step=${r.step} outcome=${r.outcome} duration=${r.durationMs}ms cost=$${r.cost.toFixed(4)}${worker}${tokens}${detail}`;
+  const open = r.openIssues === undefined ? "" : ` open_issues=${r.openIssues}`;
+  return `${r.time} [${r.agent}] target=${r.target} issues=${keys} step=${r.step} outcome=${r.outcome} duration=${r.durationMs}ms cost=$${r.cost.toFixed(4)}${worker}${tokens}${open}${detail}`;
 }

@@ -9,6 +9,7 @@ import type { GitRunner } from "../git/runner.js";
 import type { WorktreeManager } from "../git/worktrees.js";
 import type { LogEntry, RunLogger } from "../log/run-logger.js";
 import type { FetchLike } from "../sonar/client.js";
+import { StopSignal, type StopCheck } from "../state/guard.js";
 import { WORKER_FAILURE_PREFIX, type DiffStats, type FileGroupLedger, type GroupRecord } from "../state/ledger.js";
 import { classifyFailure, failureSummary, parseResult, parseTirionUsage, quotaWaitMs, type TirionUsage } from "../worker/answer.js";
 import { ollamaReachable } from "../worker/ollama.js";
@@ -24,8 +25,8 @@ export type FixerOutput = {
   verifying: number;
   rejected: number;
   gaveUp: number;
-  /** Set when the run stopped early because the disk is nearly full. */
-  stopped?: "disk_low";
+  /** Set when the run stopped early: the disk is nearly full, or the guard (breaker, budget, clock, signal) said stop. */
+  stopped?: "disk_low" | "guard";
 };
 
 /** What the workflow needs from a Fixer. */
@@ -56,6 +57,10 @@ export type FixerDeps = {
   config: Pick<Config, "backoffMinutes" | "fallbackAfterFailures" | "fallbackProbeMinutes" | "ollamaBaseUrl">;
   /** Stops the run before a group when the disk is nearly full. */
   disk?: { low(step: string): Promise<boolean> };
+  /** The budget guard and circuit breaker: checked before each group, each worker attempt and each backoff. */
+  guard?: StopCheck;
+  /** Worker runs per group before it gives up on a worker failure (default 3). */
+  maxAttempts?: number;
   /** Waits; tests inject one that records instead of sleeping. */
   sleep?: (ms: number) => Promise<void>;
   now?: () => number;
@@ -143,7 +148,19 @@ export class Fixer implements FixerService {
         out.stopped = "disk_low";
         break;
       }
-      const final = await this.processGroup(target, group);
+      if (this.deps.guard?.stopReason() !== undefined) {
+        out.stopped = "guard";
+        break;
+      }
+      let final: Final;
+      try {
+        final = await this.processGroup(target, group);
+      } catch (error) {
+        // A stop in the middle of a group leaves it where it is (fixing); the next start resumes it.
+        if (!(error instanceof StopSignal)) throw error;
+        out.stopped = "guard";
+        break;
+      }
       out.processed++;
       if (final === "verifying") out.verifying++;
       else if (final === "rejected") out.rejected++;
@@ -357,7 +374,9 @@ export class Fixer implements FixerService {
       rules,
       ...(retry === undefined ? {} : { retry }),
     });
+    const maxAttempts = this.deps.maxAttempts ?? MAX_WORKER_ATTEMPTS;
     for (;;) {
+      this.deps.guard?.assertRunning();
       await this.waitUntilReady(target, record, path);
       const spec = this.activeSpec();
       await this.cleanWorktree(path);
@@ -381,9 +400,9 @@ export class Fixer implements FixerService {
       this.recordHealthy();
       const attempts = (this.deps.ledger.get(record.key)?.attempts ?? 0) + 1;
       this.deps.ledger.update(record.key, { attempts, lastError: raw });
-      const detail = `${failure} (attempt ${attempts} of ${MAX_WORKER_ATTEMPTS})`;
+      const detail = `${failure} (attempt ${attempts} of ${maxAttempts})`;
       this.log(target, record, { ...base, outcome: outcome.status === "timed_out" || outcome.status === "cancelled" ? outcome.status : "failed", detail });
-      if (attempts >= MAX_WORKER_ATTEMPTS) return { failure: `${failure} after ${attempts} attempts`, raw, spec, usage };
+      if (attempts >= maxAttempts) return { failure: `${failure} after ${attempts} attempts`, raw, spec, usage };
     }
   }
 
@@ -490,7 +509,16 @@ export class Fixer implements FixerService {
   private async waitUntilReady(target: LogTarget, record: Pick<GroupRecord, "issueKeys">, path: string): Promise<void> {
     const { state, workers, config } = this.deps;
     const waitMs = (state.get().nextAttemptAt ?? 0) - this.now();
-    if (waitMs > 0) await this.sleep(waitMs);
+    if (waitMs > 0) {
+      // Never sleep past the night's wall-clock limit; the wait stays saved for the next start.
+      const sleepMs = Math.min(waitMs, this.deps.guard?.remainingMs() ?? Number.POSITIVE_INFINITY);
+      await this.sleep(sleepMs);
+      this.log(target, record, { step: "model_wait", outcome: "waited", durationMs: sleepMs, detail: `waited ${Math.round(sleepMs / 1000)}s for the model` });
+      if (sleepMs < waitMs) {
+        this.deps.guard?.assertRunning();
+        return;
+      }
+    }
     if (state.get().nextAttemptAt !== undefined) state.update({ nextAttemptAt: undefined });
 
     if (state.get().active !== "fallback") return;
@@ -534,6 +562,7 @@ export class Fixer implements FixerService {
     mkdirSync(path);
     try {
       for (;;) {
+        this.deps.guard?.assertRunning();
         await this.waitUntilReady(ctx, none, path);
         const spec = this.activeSpec();
         const first = await this.preflightRun(ctx, none, spec, path);

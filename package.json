@@ -18,7 +18,8 @@
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
     "shift": "tsx src/main.ts shift",
-    "fix-one": "tsx src/main.ts fix-one"
+    "fix-one": "tsx src/main.ts fix-one",
+    "report": "tsx src/main.ts report"
   },
   "dependencies": {
     "@future-agi/omega-core": "1.8.3",

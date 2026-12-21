@@ -50,6 +50,18 @@ export type Config = {
   storeDir: string;
   /** The store is deleted after a target when it grows past this. */
   storeMaxBytes: number;
+  /** The run stops cleanly once a night's notional worker cost reaches this (USD). */
+  maxCostUsd: number;
+  /** Tries per issue group in total: the first one plus the retries after a failure. */
+  maxAttemptsPerIssue: number;
+  /** Consecutive real failures (transient waits do not count) that trip the circuit breaker. */
+  circuitBreakerFailures: number;
+  /** The run stops cleanly this long after the night's first start. */
+  maxWallClockMs: number;
+  /** Where the Reporter posts its clock-out message. Optional: unset skips it. A secret; never logged or reported. */
+  discordWebhookUrl: string | undefined;
+  /** Where the report files are served from, for the link in the message. Unset links the local file. */
+  reportBaseUrl: string | undefined;
 };
 
 export type EnvMap = Record<string, string | undefined>;
@@ -134,5 +146,11 @@ export function loadConfig(env: EnvMap, cwd: string = process.cwd()): Config {
     minFreeDiskBytes: Math.round(positiveNumber("MIN_FREE_DISK_GIB", env.MIN_FREE_DISK_GIB, 4) * GIB),
     storeDir: path("STORE_DIR", join(workdirDir, "store")),
     storeMaxBytes: Math.round(positiveNumber("STORE_MAX_GIB", env.STORE_MAX_GIB, 8) * GIB),
+    maxCostUsd: positiveNumber("MAX_COST_PER_NIGHT", env.MAX_COST_PER_NIGHT, 15),
+    maxAttemptsPerIssue: Math.round(positiveNumber("MAX_ATTEMPTS_PER_ISSUE", env.MAX_ATTEMPTS_PER_ISSUE, 3)),
+    circuitBreakerFailures: Math.round(positiveNumber("CIRCUIT_BREAKER_FAILURES", env.CIRCUIT_BREAKER_FAILURES, 5)),
+    maxWallClockMs: Math.round(positiveNumber("MAX_WALL_CLOCK_HOURS", env.MAX_WALL_CLOCK_HOURS, 9) * 3_600_000),
+    discordWebhookUrl: nonEmpty(env.DISCORD_WEBHOOK_URL),
+    reportBaseUrl: nonEmpty(env.REPORT_BASE_URL) === undefined ? undefined : stripTrailingSlashes(nonEmpty(env.REPORT_BASE_URL) as string),
   };
 }

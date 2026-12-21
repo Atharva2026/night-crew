@@ -10,6 +10,7 @@ import { BASELINE_KEY } from "../git/worktrees.js";
 import { GhError, GithubClient, type GhRunner } from "../github/gh.js";
 import type { LogEntry, RunLogger } from "../log/run-logger.js";
 import { SonarApiError } from "../sonar/client.js";
+import { StopSignal, type StopCheck } from "../state/guard.js";
 import { judgeAnalysis, type PrAnalysis, type SonarPrClient } from "../sonar/pr.js";
 import type { CommandReport, FileGroupLedger, GroupRecord, SonarVerdict, VerifyProgress } from "../state/ledger.js";
 import { BaselineStore, type Baseline } from "../verify/baseline.js";
@@ -31,7 +32,7 @@ export type VerifierOutput = {
   prOpen: number;
   gaveUp: number;
   skipped: number;
-  stopped?: "disk_low";
+  stopped?: "disk_low" | "guard";
 };
 
 /** What the workflow needs from a Verifier. */
@@ -54,6 +55,10 @@ export type VerifierDeps = {
   /** The night, YYYY-MM-DD (or longer; only the first ten characters count). Names the baseline. */
   date: string;
   disk?: { low(step: string): Promise<boolean>; pruneStore(): boolean };
+  /** The budget guard and circuit breaker: checked before each group, each retry and each wait. */
+  guard?: StopCheck;
+  /** Tries per group in total: the first one plus the retries (default 3, so `MAX_RETRIES` retries). */
+  maxAttempts?: number;
   sleep?: (ms: number) => Promise<void>;
   now?: () => number;
   /** The host environment the commands take identity variables from. */
@@ -132,7 +137,19 @@ export class Verifier implements VerifierService {
         out.stopped = "disk_low";
         break;
       }
-      const final = await this.processGroup(target, group);
+      if (this.deps.guard?.stopReason() !== undefined) {
+        out.stopped = "guard";
+        break;
+      }
+      let final: Final;
+      try {
+        final = await this.processGroup(target, group);
+      } catch (error) {
+        // A stop in the middle of a group leaves it in `verifying` with its progress saved; the next start resumes it.
+        if (!(error instanceof StopSignal)) throw error;
+        out.stopped = "guard";
+        break;
+      }
       if (final === "stopped") {
         out.stopped = "disk_low";
         break;
@@ -152,8 +169,10 @@ export class Verifier implements VerifierService {
     const { ledger } = this.deps;
     const key = initial.key;
     let record = initial;
+    const maxRetries = (this.deps.maxAttempts ?? MAX_RETRIES + 1) - 1;
     try {
       for (;;) {
+        this.deps.guard?.assertRunning();
         if (record.abandon !== undefined) return await this.completeAbandon(target, record);
         if (record.retry !== undefined) {
           await this.ensureWorktree(target, record);
@@ -167,10 +186,10 @@ export class Verifier implements VerifierService {
         if (check.kind === "stop") return "stopped";
         if (check.kind === "ok") return await this.succeed(target, record);
         const used = record.retries ?? 0;
-        if (used >= MAX_RETRIES) return await this.abandon(target, record, "gave_up", `${check.reason}\n\n(after ${used} Fixer retries)`);
+        if (used >= maxRetries) return await this.abandon(target, record, "gave_up", `${check.reason}\n\n(after ${used} Fixer retries)`);
         // The count and the reason are saved in one update, so a restart never counts this retry twice.
         record = ledger.update(key, { retries: used + 1, retry: { reason: check.reason, stage: "pending" }, verify: undefined });
-        this.log(target, record, { step: "retry", outcome: "requested", detail: `retry ${used + 1} of ${MAX_RETRIES}: ${check.reason.slice(0, 600)}` });
+        this.log(target, record, { step: "retry", outcome: "requested", detail: `retry ${used + 1} of ${maxRetries}: ${check.reason.slice(0, 600)}` });
       }
     } catch (error) {
       if (!(error instanceof InfraError)) throw error;
@@ -242,7 +261,11 @@ export class Verifier implements VerifierService {
     if (run.progress.sonar === undefined) {
       const analysis = await this.waitForAnalysis(target, run.record, pr.number);
       const verdict = judgeAnalysis(run.record, analysis);
-      this.log(target, run.record, { step: "sonar_verdict", outcome: verdict.failures.length === 0 ? "ok" : "failed", detail: `gate ${verdict.gate}, ${verdict.stillOpen.length} original issue(s) open, ${verdict.newIssues.length} new` });
+      const counts = `gate ${verdict.gate}, ${verdict.stillOpen.length} original issue(s) open, ${verdict.newIssues.length} new`;
+      this.log(target, run.record, { step: "sonar_verdict", outcome: verdict.failures.length === 0 ? "ok" : "failed", detail: verdict.failures.length === 0 ? counts : `${counts}: ${verdict.failures.join("; ")}`.slice(0, 1500) });
+      if (verdict.newIssues.length > 0) {
+        this.log(target, run.record, { step: "sonar_new_issues", outcome: "found", detail: `${verdict.newIssues.length} new issue(s) in the PR analysis: ${verdict.newIssues.slice(0, 10).map((i) => `${i.rule} ${i.message}`).join("; ")}`.slice(0, 1000) });
+      }
       run.save({ sonar: { gate: verdict.gate, stillOpen: verdict.stillOpen, newIssues: verdict.newIssues } });
     }
     const failures = this.sonarFailures(run.progress.sonar!);
@@ -446,7 +469,8 @@ export class Verifier implements VerifierService {
         report.failure = `The test command \`${target.test}\` failed (exit ${result.exitCode}) with the fix${fresh.length > 0 ? `; these tests fail with the fix and not on the default branch:\n- ${fresh.slice(0, 20).join("\n- ")}` : " (no failing test could be identified; the default branch passes)"}\n\nTest output (end):\n${tailOf(result.output)}`;
       }
     }
-    this.log(target, ctx, { step: "tests", outcome: report.ok ? "ok" : "failed", durationMs: result.durationMs, detail: `${target.test}: exit ${result.exitCode}, ${fresh.length} new failure(s), ${report.baselineFailures} also on the default branch` });
+    const why = report.ok ? "" : `${result.timedOut ? " (timed out)" : ""}${fresh.length > 0 ? `; failing: ${fresh.slice(0, 5).join(" | ")}` : ""}`.slice(0, 700);
+    this.log(target, ctx, { step: "tests", outcome: report.ok ? "ok" : "failed", durationMs: result.durationMs, detail: `${target.test}: exit ${result.exitCode}, ${fresh.length} new failure(s), ${report.baselineFailures} also on the default branch${why}` });
     return report;
   }
 
@@ -462,7 +486,8 @@ export class Verifier implements VerifierService {
         ? `The lint command \`${target.lint}\` timed out after ${this.minutes()} minutes with the fix.`
         : `The lint command \`${target.lint}\` failed (exit ${result.exitCode}) with the fix${unidentified ? "" : `; new problems:\n- ${fresh.slice(0, 20).join("\n- ")}`}\n\nLint output (end):\n${tailOf(result.output)}`;
     }
-    this.log(target, ctx, { step: "lint", outcome: ok ? "ok" : "failed", durationMs: result.durationMs, detail: `${target.lint}: exit ${result.exitCode}, ${fresh.length} new problem(s)` });
+    const why = ok ? "" : `${result.timedOut ? " (timed out)" : ""}${fresh.length > 0 ? `; new: ${fresh.slice(0, 5).join(" | ")}` : ""}`.slice(0, 700);
+    this.log(target, ctx, { step: "lint", outcome: ok ? "ok" : "failed", durationMs: result.durationMs, detail: `${target.lint}: exit ${result.exitCode}, ${fresh.length} new problem(s)${why}` });
     return report;
   }
 
@@ -500,8 +525,11 @@ export class Verifier implements VerifierService {
         if (!kind.transient) throw new InfraError(`${label} failed: ${errorText(error)}`, kind.skipReason);
         if (waits >= config.networkMaxWaits) throw new InfraError(`${label} still failing after ${waits} waits: ${errorText(error)}`, "network_unavailable");
         const minutes = config.networkBackoffMinutes[Math.min(waits, config.networkBackoffMinutes.length - 1)] ?? 15;
-        this.log(target, ctx, { step: "network_wait", outcome: "waiting_for_network", detail: `${label}: ${errorText(error).slice(0, 300)}; retry in ${minutes} min (wait ${waits + 1} of ${config.networkMaxWaits})` });
-        await this.sleep(minutes * 60_000);
+        // Never wait past the night's wall-clock limit; the group keeps its saved progress for the next start.
+        const waitMs = Math.min(minutes * 60_000, this.deps.guard?.remainingMs() ?? Number.POSITIVE_INFINITY);
+        this.log(target, ctx, { step: "network_wait", outcome: "waiting_for_network", durationMs: waitMs, detail: `${label}: ${errorText(error).slice(0, 300)}; retry in ${minutes} min (wait ${waits + 1} of ${config.networkMaxWaits})` });
+        await this.sleep(waitMs);
+        if (waitMs < minutes * 60_000) this.deps.guard?.assertRunning();
       }
     }
   }
@@ -566,6 +594,7 @@ export class Verifier implements VerifierService {
     const { config } = this.deps;
     const started = this.now();
     for (let poll = 0; ; poll++) {
+      this.deps.guard?.assertRunning();
       const analysis = await this.net(target, record, "SonarQube analysis", () => this.deps.sonar.analysis(target.sonarProjectKey, pr, record.commit));
       if (analysis !== undefined) {
         this.log(target, record, { step: "sonar_wait", outcome: "analysed", durationMs: this.now() - started, detail: `pull request #${pr}: gate ${analysis.gate}, after ${poll + 1} look(s)` });

@@ -25,7 +25,7 @@ export type PassResult = {
   /** Groups still queued for the target after the pass. */
   queued: number;
   /** Set when the pass ended early because the disk is nearly full. */
-  stopped?: "disk_low";
+  stopped?: "disk_low" | "guard";
 };
 
 export type RunnerOptions = Omit<WorkflowDeps, "ctx"> & {
@@ -111,7 +111,8 @@ function processedOf(output: unknown): number {
     : 0;
 }
 
-function stoppedOf(output: unknown): { stopped?: "disk_low" } {
+function stoppedOf(output: unknown): { stopped?: "disk_low" | "guard" } {
   const value = output as { stopped?: unknown } | null | undefined;
-  return typeof value === "object" && value !== null && value.stopped === "disk_low" ? { stopped: "disk_low" } : {};
+  if (typeof value !== "object" || value === null) return {};
+  return value.stopped === "disk_low" || value.stopped === "guard" ? { stopped: value.stopped } : {};
 }

@@ -73,6 +73,12 @@ The plan is in [`docs/plans/phase2.md`](docs/plans/phase2.md). The workflow is n
 
 **Flags.** `--no-verify` (on `shift` and `fix-one`) runs the real Fixer and leaves groups in `verifying`. `--dry-run` uses the stubs for both agents: it logs `would_fix` and `would_verify`, and opens, pushes and runs nothing. `npm run fix-one -- --target <owner/name> [--limit N]` now runs Scout, Triage, the Fixer and the Verifier for at most N groups of one target. Before any target is touched the Verifier's preflight checks that `gh auth status` succeeds.
 
+### Phase 3: budget guard, circuit breaker and the Reporter
+
+**Guard.** Every night has a guard (`state/guard-<date>.json`) that watches the run log. The night stops cleanly, at the next check, when the first of these is reached: `MAX_COST_PER_NIGHT` (notional worker cost, USD 15; only `tirion_run` lines count, the repeats of the same usage are never summed), `CIRCUIT_BREAKER_FAILURES` (5 real failures in a row: a worker run that failed, `could_not_fix`, a rejected diff, a failed install, test, lint or SonarQube verdict, or an infrastructure skip; waiting for the model or the network never counts, a first commit or an opened PR resets the streak) or `MAX_WALL_CLOCK_HOURS` (9, from the night's first start). The Fixer and the Verifier check before every group, worker attempt, wait and SonarQube look; a stopped group stays `fixing` / `verifying` and resumes on the next start. A restart clears a tripped breaker (somebody looked at it) but keeps the night's spend and clock. `MAX_ATTEMPTS_PER_ISSUE` (3) is the total tries per group: worker attempts, and the first fix plus Verifier retries.
+
+**Reporter.** At the end of every shift (also after the breaker, the budget, the clock or a crash-free error), on SIGINT / SIGTERM, and on demand with `npm run report -- --date YYYY-MM-DD [--no-discord]`, the Reporter reads only the `runs/<date>.jsonl` log and `state/groups.json` and writes `runs/<date>-report.md` and a one-page, self-contained `runs/<date>-report.html`. It leads with what went wrong (an early stop first, then crashes and resumes, tests or SonarQube rejections with the reason, skipped issues, "Needs you" issues under `.github/` or `scripts/`, `gave_up` reasons, usage-limit waits, fallback periods, time spent waiting), then counts, SonarQube open issues before and after per target, PRs that need approval with links, cost and tokens by worker and model, and the timeline. If `DISCORD_WEBHOOK_URL` is set it posts a short clock-out message with the headline numbers and the report link (`REPORT_BASE_URL/<date>-report.html`, else the local file); otherwise it says in the report that it skipped it. A dry run writes no report. SonarQube counts the default branch, so "after" only moves when PRs are merged; the issues fixed in open PRs are listed separately.
+
 ## Setup
 
 Node 22.18 or newer (developed on Node 24).
@@ -92,6 +98,7 @@ npm run shift -- --target Atharva2026/fabric.js # one target
 npm run shift -- --date 2026-12-21              # name the shift (and its checkpoint threads)
 npm run shift -- --no-verify                    # fix and commit, but do not verify or open PRs
 npm run fix-one -- --target Atharva2026/fabric.js --limit 1   # Scout, Triage, Fixer and Verifier for one group
+npm run report -- --date 2026-12-21             # rebuild runs/2026-12-21-report.{md,html} from the log (add --no-discord to skip the message)
 ```
 
 For a nightly run, schedule `npm run shift` with cron or launchd, for example `0 1 * * * cd /path/to/night-crew && npm run shift`.
@@ -113,6 +120,7 @@ npm run test:coverage   # vitest + v8, writes coverage/lcov.info, fails below 80
   - `WORKTREES_DIR` (default `worktrees`): one git worktree per issue group, `<target>/<idempotency-key>`.
   - Both are relative to the repo root like `STATE_DIR`, and gitignored.
   - Verifier: `GH_BIN` (absolute path of `gh`), `VERIFY_TIMEOUT_MINUTES` (20), `SONAR_ANALYSIS_TIMEOUT_MINUTES` (20), `NETWORK_BACKOFF_MINUTES` (`1,5,15`), `NETWORK_MAX_WAITS` (12), `MIN_FREE_DISK_GIB` (4), `STORE_DIR` (default `<WORKDIR_DIR>/store`), `STORE_MAX_GIB` (8). `gh` must be signed in (`gh auth login`); `SONAR_TOKEN` stays optional because the fork projects are public.
+  - Guard and Reporter: `MAX_COST_PER_NIGHT` (15), `MAX_ATTEMPTS_PER_ISSUE` (3), `CIRCUIT_BREAKER_FAILURES` (5), `MAX_WALL_CLOCK_HOURS` (9), `DISCORD_WEBHOOK_URL` (optional, a secret), `REPORT_BASE_URL` (optional).
   - Worker: `WORKERS_FILE` (default `workers.json`, optional), `WORKER_TIMEOUT_MINUTES` (15), `WORKER_BACKOFF_MINUTES` (`1,5,15,30`), `FALLBACK_AFTER_FAILURES` (2), `FALLBACK_PROBE_MINUTES` (30). `OLLAMA_BASE_URL` defaults to `http://127.0.0.1:11434`.
 
 ## CI

@@ -25,6 +25,38 @@ export type WorkflowDeps = {
   verifier?: VerifierService;
 };
 
+const SKIPPED_FILES_SHOWN = 30;
+
+/**
+ * One `triage_skipped` line per reason (the issues it covers in `issueKeys`), so the Reporter can say what was
+ * skipped and why. Issues under `.github/` or `scripts/` are `needs_you` lines with their files. A group that was
+ * already handled is not a skip.
+ */
+export function logSkipped(logger: RunLogger, target: string, rejected: TriageToolOutput["rejected"]): void {
+  const byReason = new Map<string, { keys: string[]; files: Set<string>; needsYou: boolean }>();
+  for (const r of rejected) {
+    if (r.reason === "group already handled") continue;
+    const entry = byReason.get(r.reason) ?? { keys: [], files: new Set<string>(), needsYou: false };
+    entry.keys.push(...r.issueKeys);
+    if (r.file !== undefined) entry.files.add(r.file);
+    if (r.needsYou === true) entry.needsYou = true;
+    byReason.set(r.reason, entry);
+  }
+  for (const [reason, entry] of byReason) {
+    const files = [...entry.files].sort();
+    const shown = files.slice(0, SKIPPED_FILES_SHOWN).join(", ");
+    const more = files.length > SKIPPED_FILES_SHOWN ? `, and ${files.length - SKIPPED_FILES_SHOWN} more` : "";
+    logger.log({
+      agent: "triage",
+      target,
+      issueKeys: entry.keys,
+      step: "triage_skipped",
+      outcome: entry.needsYou ? "needs_you" : "skipped",
+      detail: `${entry.keys.length} issue(s): ${reason}${files.length === 0 ? "" : `; files: ${shown}${more}`}`,
+    });
+  }
+}
+
 /**
  * The per-target pipeline: read_guidelines -> scout -> triage -> fixer -> verifier (the real ones, or the dry-run
  * stubs when no Fixer is given). Every step is a tool step. Tool definitions ride on the workflow, so a resumed runner has them.
@@ -46,7 +78,7 @@ export function buildNightShiftWorkflow(deps: WorkflowDeps) {
     agent: "scout",
     describe: (o) => {
       const r = o as ScoutResult;
-      return { detail: `${r.issues.length} open issues with a file (total ${r.total}, dropped ${r.dropped}${r.truncated ? ", truncated at API cap" : ""})` };
+      return { openIssues: r.total, detail: `${r.issues.length} open issues with a file (total ${r.total}, dropped ${r.dropped}${r.truncated ? ", truncated at API cap" : ""})` };
     },
   });
   const triage = instrument(createTriageTool(deps.rules, deps.ledger), {
@@ -60,6 +92,7 @@ export function buildNightShiftWorkflow(deps: WorkflowDeps) {
         detail: `${r.groups.length} safe groups (${r.enqueued} newly queued), ${r.rejected.length} rejections`,
       };
     },
+    after: (o) => logSkipped(logger, ctx.target, (o as TriageToolOutput).rejected),
   });
   const fixStep = deps.fixer
     ? toolStep("fix", createFixerTool(deps.fixer), { arguments: { target: "{{input.target}}" } })

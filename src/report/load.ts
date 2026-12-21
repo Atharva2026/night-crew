@@ -1,0 +1,77 @@
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import type { LogRecord } from "../log/run-logger.js";
+import type { GroupRecord } from "../state/ledger.js";
+
+export const SHIFT_AGENT = "shift";
+
+/** The date after `date` (YYYY-MM-DD), in UTC like the log file names. */
+export function nextDay(date: string): string {
+  return new Date(Date.parse(`${date}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+}
+
+function isRecord(value: unknown): value is LogRecord {
+  if (typeof value !== "object" || value === null) return false;
+  const r = value as Record<string, unknown>;
+  return typeof r.time === "string" && typeof r.agent === "string" && typeof r.step === "string" && typeof r.outcome === "string" && Array.isArray(r.issueKeys);
+}
+
+/** Reads one JSONL log. Lines that are not log records (a torn last line after a kill) are counted, not fatal. */
+export function readLog(path: string): { records: LogRecord[]; unreadable: number } {
+  if (!existsSync(path)) return { records: [], unreadable: 0 };
+  const records: LogRecord[] = [];
+  let unreadable = 0;
+  for (const line of readFileSync(path, "utf8").split("\n")) {
+    if (line.trim() === "") continue;
+    try {
+      const value: unknown = JSON.parse(line);
+      if (isRecord(value)) records.push({ ...value, cost: typeof value.cost === "number" ? value.cost : 0, durationMs: typeof value.durationMs === "number" ? value.durationMs : 0 });
+      else unreadable++;
+    } catch {
+      unreadable++;
+    }
+  }
+  return { records, unreadable };
+}
+
+/** The `date=` a `shift_start` line names. */
+export function startDate(record: LogRecord): string | undefined {
+  if (record.agent !== SHIFT_AGENT || record.step !== "shift_start") return undefined;
+  return /date=(\d{4}-\d{2}-\d{2})/.exec(record.detail ?? "")?.[1];
+}
+
+/**
+ * The records of the night of `date`: from its first `shift_start` in `runs/<date>.jsonl` (and the next day's file,
+ * when the shift ran past midnight) up to the start of another night. A log without start markers (older runs) is
+ * read whole.
+ */
+export function selectNight(today: readonly LogRecord[], tomorrow: readonly LogRecord[], date: string): LogRecord[] {
+  const first = today.findIndex((r) => startDate(r) === date);
+  if (first === -1) return [...today];
+  const rest = [...today.slice(first), ...tomorrow];
+  const night: LogRecord[] = [];
+  for (const [index, record] of rest.entries()) {
+    const started = startDate(record);
+    if (index > 0 && started !== undefined && started !== date) break;
+    night.push(record);
+  }
+  return night;
+}
+
+export function loadNight(runsDir: string, date: string): { records: LogRecord[]; unreadable: number } {
+  const today = readLog(join(runsDir, `${date}.jsonl`));
+  const tomorrow = readLog(join(runsDir, `${nextDay(date)}.jsonl`));
+  return { records: selectNight(today.records, tomorrow.records, date), unreadable: today.unreadable + tomorrow.unreadable };
+}
+
+/** The ledger's groups, read without touching the file (a corrupt or missing ledger is an empty one). */
+export function loadGroups(stateDir: string): GroupRecord[] {
+  const path = join(stateDir, "groups.json");
+  if (!existsSync(path)) return [];
+  try {
+    const doc = JSON.parse(readFileSync(path, "utf8")) as { groups?: Record<string, GroupRecord> };
+    return Object.values(doc.groups ?? {});
+  } catch {
+    return [];
+  }
+}

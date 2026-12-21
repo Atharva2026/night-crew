@@ -13,7 +13,9 @@ import { SonarClient, type FetchLike } from "./sonar/client.js";
 import { SonarPrClient } from "./sonar/pr.js";
 import { DiskGuard } from "./state/disk.js";
 import { HealthTracker, type FailureKind } from "./state/health.js";
+import { ShiftGuard, StopSignal, type StopInfo } from "./state/guard.js";
 import { FileGroupLedger } from "./state/ledger.js";
+import { writeReport } from "./report/reporter.js";
 import { createSupervisedRunner, resolveWorkers, type WorkerRunner } from "./worker/profile.js";
 import { BaselineStore } from "./verify/baseline.js";
 import { createCommandRunner, type CommandRunner } from "./verify/commands.js";
@@ -55,14 +57,20 @@ export type ShiftOptions = {
   /** Waits for backoff; tests inject one that does not sleep. */
   sleep?: (ms: number) => Promise<void>;
   now?: () => number;
+  /** Lets the caller (the CLI's signal handler) reach the night's guard once the shift has built it. */
+  control?: ShiftControl;
 };
 
-export type TargetOutcome = "drained" | "no_progress" | "unhealthy" | "pass_limit" | "disk_low";
+export type ShiftControl = { guard?: ShiftGuard };
+
+export type TargetOutcome = "drained" | "no_progress" | "unhealthy" | "pass_limit" | "disk_low" | "stopped";
 
 export type ShiftSummary = {
   outcomes: { target: string; outcome: TargetOutcome; passes: number; retried: boolean }[];
   /** Set when the shift stopped cleanly because the disk is nearly full; `report` is the file that explains it. */
   stopped?: { reason: "disk_low"; report: string };
+  /** Set when the guard stopped the night: the circuit breaker, the budget, the wall clock or a signal. */
+  guardStop?: StopInfo;
 };
 
 function failureKind(pass: PassResult): FailureKind {
@@ -75,6 +83,61 @@ function failureKind(pass: PassResult): FailureKind {
  * unhealthy; it is skipped and retried once after the other targets.
  */
 export async function runShift(options: ShiftOptions): Promise<ShiftSummary> {
+  if (options.dryRun) return runShiftBody(options, undefined);
+  const { config, logger, date } = options;
+  const day = date.slice(0, 10);
+  const guard = new ShiftGuard({
+    path: join(config.stateDir, `guard-${date}.json`),
+    logger,
+    limits: { maxCostUsd: config.maxCostUsd, breakerFailures: config.circuitBreakerFailures, maxWallClockMs: config.maxWallClockMs },
+    ...(options.now ? { now: options.now } : {}),
+  });
+  if (options.control) options.control.guard = guard;
+  guard.start();
+  // The start and end markers let the Reporter tell a crash (a start without an end) from a clean night.
+  logger.log({ agent: "shift", target: "-", step: "shift_start", outcome: "start", detail: `date=${day} run=${date}` });
+  let end = { outcome: "ok", detail: "" };
+  try {
+    const summary = await runShiftBody(options, guard);
+    const stop = guard.stopReason();
+    if (stop !== undefined) end = { outcome: "stopped", detail: stop.reason };
+    else if (summary.stopped !== undefined) end = { outcome: "stopped", detail: summary.stopped.reason };
+    return stop === undefined ? summary : { ...summary, guardStop: stop };
+  } catch (error) {
+    // A stop that surfaced inside a preflight or a wait is a clean stop, not an error.
+    if (error instanceof StopSignal) {
+      end = { outcome: "stopped", detail: error.info.reason };
+      return { outcomes: [], guardStop: error.info };
+    }
+    end = { outcome: "error", detail: error instanceof Error ? error.message : String(error) };
+    throw error;
+  } finally {
+    guard.close();
+    logger.log({ agent: "shift", target: "-", step: "shift_end", outcome: end.outcome, detail: end.detail });
+    await reportNight(options, day);
+  }
+}
+
+/** The Reporter runs at every end of a shift, however it ended; a problem writing the report never fails the shift. */
+export async function reportNight(options: Pick<ShiftOptions, "config" | "logger" | "fetch">, day: string): Promise<void> {
+  const { config, logger } = options;
+  try {
+    await writeReport({
+      date: day,
+      runsDir: config.runsDir,
+      stateDir: config.stateDir,
+      webhookUrl: config.discordWebhookUrl,
+      baseUrl: config.reportBaseUrl,
+      logger,
+      secrets: [config.sonarToken],
+      ...(options.fetch ? { fetch: options.fetch } : {}),
+    });
+  } catch (error) {
+    logger.log({ agent: "reporter", target: "-", step: "report_written", outcome: "error", detail: error instanceof Error ? error.message : String(error) });
+  }
+}
+
+async function runShiftBody(options: ShiftOptions, guard: ShiftGuard | undefined): Promise<ShiftSummary> {
   const { config, targets, rules, logger, date } = options;
   const fetchFn: FetchLike = options.fetch ?? ((url, init) => fetch(url, init));
   const ledger = new FileGroupLedger(join(config.stateDir, "groups.json"));
@@ -110,6 +173,8 @@ export async function runShift(options: ShiftOptions): Promise<ShiftSummary> {
         fetch: fetchFn,
         targets: options.knownTargets ?? targets,
         config,
+        maxAttempts: config.maxAttemptsPerIssue,
+        ...(guard ? { guard } : {}),
         ...(options.sleep ? { sleep: options.sleep } : {}),
         ...(options.now ? { now: options.now } : {}),
       });
@@ -131,6 +196,8 @@ export async function runShift(options: ShiftOptions): Promise<ShiftSummary> {
           config,
           date,
           disk,
+          maxAttempts: config.maxAttemptsPerIssue,
+          ...(guard ? { guard } : {}),
           ...(options.commandPath ? { commandPath: options.commandPath } : {}),
           ...(options.sleep ? { sleep: options.sleep } : {}),
           ...(options.now ? { now: options.now } : {}),
@@ -154,13 +221,30 @@ export async function runShift(options: ShiftOptions): Promise<ShiftSummary> {
     }
   }
   const outcomes: ShiftSummary["outcomes"] = [];
+  const visited: Target[] = [];
+  /** The open issue count of each visited target at the end of the night, for the report's after column. */
+  const countAfter = async (): Promise<void> => {
+    if (guard === undefined) return;
+    for (const target of visited) {
+      try {
+        const open = await new SonarClient({ baseUrl: config.sonarBaseUrl, organization: config.sonarOrg, token: config.sonarToken, fetch: fetchFn }).fetchOpenIssues(target.sonarProjectKey);
+        logger.log({ agent: "shift", target: target.repo, step: "sonar_open_issues", outcome: "after", openIssues: open.total, detail: `${open.total} open issue(s) on ${target.sonarProjectKey} at the end of the night` });
+      } catch (error) {
+        logger.log({ agent: "shift", target: target.repo, step: "sonar_open_issues", outcome: "after_failed", detail: error instanceof Error ? error.message : String(error) });
+      }
+    }
+  };
+  const finish = async (summary: ShiftSummary): Promise<ShiftSummary> => {
+    await countAfter();
+    return summary;
+  };
   const stopForDisk = (step: string): ShiftSummary => {
     const open = [...ledger.list({ state: "fixing" }), ...ledger.list({ state: "verifying" })];
     const report = disk.writeReport(config.runsDir, date.slice(0, 10), step, open);
     logger.log({ agent: "shift", target: "-", step: "disk_stop", outcome: "stopped", detail: `low disk space; report at ${report}` });
     return { outcomes, stopped: { reason: "disk_low", report } };
   };
-  if (!options.dryRun && (await disk.low("the shift starts"))) return stopForDisk("the shift starts");
+  if (!options.dryRun && (await disk.low("the shift starts"))) return finish(stopForDisk("the shift starts"));
   const health = new HealthTracker(join(config.stateDir, `health-${date}.json`));
   const client = new SonarClient({ baseUrl: config.sonarBaseUrl, organization: config.sonarOrg, token: config.sonarToken, fetch: fetchFn });
   const ctx = { target: "-" };
@@ -186,8 +270,13 @@ export async function runShift(options: ShiftOptions): Promise<ShiftSummary> {
     let passes = 0;
     let outcome: TargetOutcome = "pass_limit";
     logger.log({ agent: "shift", target: target.repo, step: "target_start", outcome: retried ? "retry" : "start" });
+    if (!visited.includes(target)) visited.push(target);
     while (passes < maxPasses) {
-      const pass = await runner.runPass(target, date, passes + 1 + (retried ? 100 : 0));
+      if (guard?.stopReason() !== undefined) {
+        outcome = "stopped";
+        break;
+      }
+      const pass = await runner.runPass(target, date, passes + 1 + (retried ? 100 : 0) + (guard?.generation ?? 0) * 1000);
       passes++;
       if (pass.status === "failed") {
         const unhealthy = health.recordFailure(slug, failureKind(pass));
@@ -199,6 +288,10 @@ export async function runShift(options: ShiftOptions): Promise<ShiftSummary> {
         continue;
       }
       health.recordSuccess(slug);
+      if (pass.stopped === "guard") {
+        outcome = "stopped";
+        break;
+      }
       if (pass.stopped !== undefined) {
         outcome = "disk_low";
         diskStopStep = `the pass of ${target.repo} could continue`;
@@ -221,14 +314,16 @@ export async function runShift(options: ShiftOptions): Promise<ShiftSummary> {
       continue;
     }
     await visit(target, false);
-    if (diskStopStep !== undefined) return stopForDisk(diskStopStep);
+    if (diskStopStep !== undefined) return finish(stopForDisk(diskStopStep));
+    if (guard?.stopReason() !== undefined) return finish({ outcomes });
   }
   for (const target of ordered) {
     const slug = targetSlug(target);
     if (!health.canRetry(slug)) continue;
     health.startRetry(slug);
     await visit(target, true);
-    if (diskStopStep !== undefined) return stopForDisk(diskStopStep);
+    if (diskStopStep !== undefined) return finish(stopForDisk(diskStopStep));
+    if (guard?.stopReason() !== undefined) return finish({ outcomes });
   }
-  return { outcomes };
+  return finish({ outcomes });
 }

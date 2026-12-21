@@ -15,7 +15,11 @@ export type IssueGroup = {
   issues: ScoutIssue[];
 };
 
-export type Rejection = { issueKeys: string[]; reason: string };
+/** Rejection reason of an issue under `denyPathPrefixes` (`.github/`, `scripts/`): only a human may change those. */
+export const PATH_OFF_LIMITS = "path is off limits";
+
+/** `file` is set on the rejections of single issues that were turned down by the rules; `needsYou` marks the ones a human must handle. */
+export type Rejection = { issueKeys: string[]; reason: string; file?: string; needsYou?: boolean };
 
 export type TriageResult = {
   groups: IssueGroup[];
@@ -40,7 +44,7 @@ function basename(path: string): string {
 export function rejectionReason(issue: ScoutIssue, rules: Rules): string | undefined {
   if (rules.denyRules.includes(ruleId(issue.rule))) return `rule ${ruleId(issue.rule)} is never touched`;
   if (!rules.allowlist.includes(issue.rule)) return "rule not on the allowlist";
-  if (rules.denyPathPrefixes.some((p) => issue.file.startsWith(p))) return "path is off limits";
+  if (rules.denyPathPrefixes.some((p) => issue.file.startsWith(p))) return PATH_OFF_LIMITS;
   if (rules.denyFileNames.includes(basename(issue.file))) return "lockfile or other off-limits file";
   return undefined;
 }
@@ -67,7 +71,7 @@ export function triage(issues: readonly ScoutIssue[], rules: Rules, options: Tri
   for (const issue of issues) {
     const reason = rejectionReason(issue, rules);
     if (reason !== undefined) {
-      rejected.push({ issueKeys: [issue.key], reason });
+      rejected.push({ issueKeys: [issue.key], reason, file: issue.file, ...(reason === PATH_OFF_LIMITS ? { needsYou: true } : {}) });
       continue;
     }
     const id = `${issue.file}\u0000${issue.rule}`;
