@@ -21,8 +21,8 @@ export type CliOptions = {
 };
 
 const USAGE =
-  "usage: night-crew shift [--date YYYY-MM-DD] [--target owner/name] [--dry-run]\n" +
-  "       night-crew fix-one --target owner/name [--limit N] [--dry-run]";
+  "usage: night-crew shift [--date YYYY-MM-DD] [--target owner/name] [--dry-run] [--retry-gave-up]\n" +
+  "       night-crew fix-one --target owner/name [--limit N] [--dry-run] [--retry-gave-up]";
 
 export type CliArgs = {
   command: string | undefined;
@@ -30,6 +30,8 @@ export type CliArgs = {
   target: string | undefined;
   dryRun: boolean;
   limit?: number | undefined;
+  /** Present (true) with `--retry-gave-up`. */
+  retryGaveUp?: boolean;
 };
 
 export function parseArgs(argv: string[]): CliArgs {
@@ -38,11 +40,14 @@ export function parseArgs(argv: string[]): CliArgs {
   let target: string | undefined;
   let dryRun = false;
   let limit: number | undefined;
+  let retryGaveUp = false;
   for (let i = 0; i < rest.length; i++) {
     const flag = rest[i];
     const value = rest[i + 1];
     if (flag === "--dry-run") {
       dryRun = true;
+    } else if (flag === "--retry-gave-up") {
+      retryGaveUp = true;
     } else if ((flag === "--date" || flag === "--target" || flag === "--limit") && value !== undefined && !value.startsWith("--")) {
       if (flag === "--date") date = value;
       else if (flag === "--target") target = value;
@@ -56,7 +61,7 @@ export function parseArgs(argv: string[]): CliArgs {
     }
   }
   if (date !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error(`--date must be YYYY-MM-DD (got ${date})`);
-  return { command, date, target, dryRun, ...(limit === undefined ? {} : { limit }) };
+  return { command, date, target, dryRun, ...(limit === undefined ? {} : { limit }), ...(retryGaveUp ? { retryGaveUp } : {}) };
 }
 
 /**
@@ -105,6 +110,7 @@ export async function runCli(argv: string[], options: CliOptions = {}): Promise<
       date,
       ...(options.fetch ? { fetch: options.fetch } : {}),
       dryRun: args.dryRun || options.dryRun === true,
+      ...(args.retryGaveUp ? { retryGaveUp: true } : {}),
       ...(fixOne ? { maxPasses: 1, fixLimit: args.limit ?? 1 } : {}),
       ...options.shift,
     });

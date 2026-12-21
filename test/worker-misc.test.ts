@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { classifyFailure, failureSummary, parseResult, parseTirionUsage } from "../src/worker/answer.js";
+import { QUOTA_GRACE_MS, QUOTA_MAX_WAIT_MS, classifyFailure, failureSummary, parseResult, parseTirionUsage, quotaWaitMs } from "../src/worker/answer.js";
 import { ollamaReachable } from "../src/worker/ollama.js";
 import { WorkerStateStore } from "../src/worker/state.js";
 import { GUIDELINE_MAX_CHARS, buildTask, readGuidelines } from "../src/worker/task.js";
@@ -49,6 +49,11 @@ describe("parseTirionUsage", () => {
 describe("classifyFailure", () => {
   it.each([
     "provider stream failed",
+    "error: This Claude plan is unavailable. Check the session's provider and try again.",
+    "quota exhausted; resets in 2h 25m (2026-12-21 12:50)",
+    "usage limit",
+    "rate limit",
+    "overloaded",
     "Claude Code stopped before it answered",
     "Claude AI usage limit reached|1766300000",
     "rate_limit_error",
@@ -71,6 +76,33 @@ describe("classifyFailure", () => {
     expect(failureSummary("one\nlast line")).toBe("last line");
     expect(failureSummary("")).toBe("no output");
     expect(failureSummary("x".repeat(50), 10)).toHaveLength(10);
+  });
+});
+
+describe("quotaWaitMs", () => {
+  const at = (y: number, mo: number, d: number, h: number, mi: number) => new Date(y, mo - 1, d, h, mi).getTime();
+
+  it("waits until the announced reset plus two minutes", () => {
+    const now = at(2026, 12, 21, 10, 25);
+    expect(quotaWaitMs("quota exhausted; resets in 2h 25m (2026-12-21 12:50)", now)).toBe(2 * 3_600_000 + 25 * 60_000 + QUOTA_GRACE_MS);
+  });
+
+  it("caps the wait at six hours and never goes negative", () => {
+    const now = at(2026, 12, 21, 0, 0);
+    expect(quotaWaitMs("quota exhausted; resets in 20h (2026-12-21 20:00)", now)).toBe(QUOTA_MAX_WAIT_MS);
+    expect(quotaWaitMs("quota exhausted; resets at 2026-12-20 10:00", now)).toBe(0);
+  });
+
+  it("counts a relative reset from now when there is no clock time", () => {
+    expect(quotaWaitMs("quota exhausted; resets in 1h 30m", 1_000)).toBe(90 * 60_000 + QUOTA_GRACE_MS);
+    expect(quotaWaitMs("usage limit; resets in 45m", 0)).toBe(45 * 60_000 + QUOTA_GRACE_MS);
+    expect(quotaWaitMs("quota exhausted; resets in 3h", 0)).toBe(3 * 3_600_000 + QUOTA_GRACE_MS);
+  });
+
+  it("is undefined when the text names no reset", () => {
+    expect(quotaWaitMs("rate limit", 0)).toBeUndefined();
+    expect(quotaWaitMs("quota exhausted; resets in soon", 0)).toBeUndefined();
+    expect(quotaWaitMs("quota exhausted; resets at 2026-13-45 99:99", 0)).toBeUndefined();
   });
 });
 

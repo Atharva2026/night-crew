@@ -45,6 +45,8 @@ export type FailureClass = "transient" | "permanent";
 
 /** Text a subscription or provider prints when the model is briefly unavailable. */
 const TRANSIENT_PATTERNS: readonly RegExp[] = [
+  /plan is unavailable/i,
+  /quota exhausted/i,
   /provider stream failed/i,
   /claude code stopped before it answered/i,
   /rate[ _-]?limit/i,
@@ -65,6 +67,38 @@ const TRANSIENT_PATTERNS: readonly RegExp[] = [
 export function classifyFailure(...texts: string[]): FailureClass {
   const text = texts.join("\n");
   return TRANSIENT_PATTERNS.some((pattern) => pattern.test(text)) ? "transient" : "permanent";
+}
+
+/** Extra wait after a quota's announced reset, and the longest wait a reset may cause. */
+export const QUOTA_GRACE_MS = 2 * 60_000;
+export const QUOTA_MAX_WAIT_MS = 6 * 3_600_000;
+
+const RESET_AT = /resets?\b[^\n]*?(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})/i;
+const RESET_IN = /resets?\s+in\s+(?:(\d+)\s*h)?\s*(?:(\d+)\s*m)?/i;
+
+/**
+ * How long to wait for a quota that says when it resets, for example
+ * "quota exhausted; resets in 2h 25m (2026-12-21 12:50)": until that moment (local time) plus two minutes,
+ * never more than six hours. Without a clock time, "resets in 2h 25m" counts from `now`. Undefined when the
+ * text names no reset.
+ */
+export function quotaWaitMs(text: string, now: number): number | undefined {
+  let resetAt: number | undefined;
+  const at = RESET_AT.exec(text);
+  if (at !== null) {
+    const [, y, mo, d, h, mi] = at.map(Number);
+    const date = new Date(y!, mo! - 1, d!, h!, mi!);
+    const valid = mo! >= 1 && mo! <= 12 && d! >= 1 && d! <= 31 && h! < 24 && mi! < 60 && date.getMonth() === mo! - 1;
+    if (valid) resetAt = date.getTime();
+  }
+  if (resetAt === undefined) {
+    const within = RESET_IN.exec(text);
+    if (within !== null && (within[1] !== undefined || within[2] !== undefined)) {
+      resetAt = now + (Number(within[1] ?? 0) * 60 + Number(within[2] ?? 0)) * 60_000;
+    }
+  }
+  if (resetAt === undefined) return undefined;
+  return Math.min(Math.max(resetAt + QUOTA_GRACE_MS - now, 0), QUOTA_MAX_WAIT_MS);
 }
 
 /** The first line of the text that explains a failure, for logs. */

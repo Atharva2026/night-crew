@@ -103,6 +103,26 @@ describe("FileGroupLedger", () => {
     expect(() => ledger.transition("k", "queued")).toThrow(/illegal/);
   });
 
+  it("requeues only groups that gave up on a worker failure, and clears their progress", () => {
+    const ledger = new FileGroupLedger(join(tmp(), "g.json"));
+    for (const k of ["w", "c", "o"]) ledger.enqueue(k === "o" ? { ...group(k), target: "x/y" } : group(k));
+    for (const k of ["w", "c", "o"]) ledger.transition(k, "fixing");
+    ledger.update("w", { step: "worktree_ready", branch: "b", attempts: 3, lastError: "boom" });
+    ledger.transition("w", "gave_up", "worker failed: boom after 3 attempts");
+    ledger.transition("c", "gave_up", "could not fix: needs API change");
+    ledger.transition("o", "gave_up", "worker failed: other target");
+
+    expect(ledger.requeueWorkerFailures(["a/b"])).toEqual(["w"]);
+    expect(ledger.get("w")).toMatchObject({ state: "queued" });
+    expect(ledger.get("w")).not.toHaveProperty("attempts");
+    expect(ledger.get("w")).not.toHaveProperty("lastError");
+    expect(ledger.get("w")).not.toHaveProperty("reason");
+    expect(ledger.get("w")).not.toHaveProperty("step");
+    expect(ledger.get("c")!.state).toBe("gave_up");
+    expect(ledger.get("o")!.state).toBe("gave_up");
+    expect(ledger.requeueWorkerFailures()).toEqual(["o"]);
+  });
+
   it("lets a crashed fixing group go back to queued", () => {
     const ledger = new FileGroupLedger(join(tmp(), "g.json"));
     ledger.enqueue(group("k"));

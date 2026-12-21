@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { FIXER_TOOL_NAME, createFixerTool, parseNumstat } from "../src/agents/fixer.js";
+import { FIXER_TOOL_NAME, PreflightError, createFixerTool, parseNumstat } from "../src/agents/fixer.js";
 import { FABRIC, SHA } from "./git-helpers.js";
 import { FALLBACK, FIXED, LIMITED, done, failed, harness } from "./fixer-helpers.js";
 
@@ -133,13 +133,54 @@ describe("Fixer: groups that do not become a commit", () => {
     ["a worker error", failed("error: unknown flag --wat"), /unknown flag --wat/],
     ["a timeout", failed("", { status: "timed_out", durationMs: 900_000 }), /timed out after 900s \(limit 15 min\)/],
     ["a cancel", failed("", { status: "cancelled", durationMs: 5_000 }), /was cancelled/],
-  ])("gives up after %s, without waiting or retrying", async (_name, outcome, reason) => {
+  ])("gives up after %s: three runs in total, no waiting, the raw error in the ledger", async (_name, outcome, reason) => {
     const h = harness({ script: () => outcome });
     expect(await h.fixer.run(FABRIC.repo)).toMatchObject({ gaveUp: 1 });
     expect(h.group().state).toBe("gave_up");
     expect(h.group().reason).toMatch(reason);
-    expect(h.runs).toHaveLength(1);
+    expect(h.group().reason).toMatch(/^worker failed: .* after 3 attempts$/);
+    expect(h.group().lastError).toContain(`status=${outcome.status}`);
+    expect(h.runs).toHaveLength(3);
     expect(h.sleeps).toEqual([]);
+  });
+
+  it("keeps the raw error of the last failed run in the ledger", async () => {
+    const h = harness({ script: () => failed("error: unknown flag --wat", { stdout: "usage: tirion ..." }) });
+    await h.fixer.run(FABRIC.repo);
+    expect(h.group().lastError).toBe("status=failed exit=1\nerror: unknown flag --wat\nusage: tirion ...");
+    expect(h.rows().filter((r) => r.step === "tirion_run" && r.outcome === "failed").map((r) => r.detail)).toEqual([
+      expect.stringContaining("(attempt 1 of 3)"),
+      expect.stringContaining("(attempt 2 of 3)"),
+      expect.stringContaining("(attempt 3 of 3)"),
+    ]);
+  });
+
+  it("succeeds when a later run of a non-transient failure answers, and never calls it could_not_fix", async () => {
+    const h = harness({ script: (_c, n) => (n < 2 ? done("no result here") : FIXED) });
+    await h.fixer.run(FABRIC.repo);
+    expect(h.group()).toMatchObject({ state: "verifying", attempts: 2 });
+    expect(h.runs).toHaveLength(3);
+  });
+
+  it("counts a runner that throws as a failed run, so a group never runs the worker more than three times", async () => {
+    const first = harness({
+      script: (_c, n) => {
+        if (n === 1) throw new Error("killed");
+        return done("no result here");
+      },
+      sleep: async () => undefined,
+    });
+    await first.fixer.run(FABRIC.repo);
+    expect(first.runs).toHaveLength(3);
+    expect(first.group()).toMatchObject({ state: "gave_up" });
+  });
+
+  it("does not treat a real could_not_fix as a worker failure", async () => {
+    const h = harness({ script: () => done("RESULT: could_not_fix — needs a design decision") });
+    await h.fixer.run(FABRIC.repo);
+    expect(h.group()).toMatchObject({ state: "gave_up", reason: "could not fix: needs a design decision" });
+    expect(h.group().attempts).toBeUndefined();
+    expect(h.runs).toHaveLength(1);
   });
 
   it("treats a runner that throws as a permanent failure unless the message is transient", async () => {
@@ -207,6 +248,138 @@ describe("Fixer: transient failures and backoff", () => {
     await second.fixer.run(FABRIC.repo);
     expect(second.sleeps).toEqual([40_000]);
     expect(second.group().state).toBe("verifying");
+  });
+});
+
+describe("Fixer: transient failure texts and quota resets", () => {
+  it.each([
+    "error: This Claude plan is unavailable. Check the session's provider and try again.",
+    "Claude Code stopped before it answered",
+    "quota exhausted; resets in 2h 25m (2026-12-21 12:50)",
+    "usage limit reached",
+    "rate limit exceeded",
+    "provider stream failed",
+    "overloaded",
+  ])("never counts %j against the group, logs waiting_for_model and backs off 1 minute", async (text) => {
+    const h = harness({ fallback: false, script: (_c, n) => (n < 2 ? failed(text) : FIXED) });
+    await h.fixer.run(FABRIC.repo);
+    expect(h.group()).toMatchObject({ state: "verifying" });
+    expect(h.group().attempts).toBeUndefined();
+    expect(h.rows().filter((r) => r.outcome === "waiting_for_model")).toHaveLength(2);
+    expect(h.runs).toHaveLength(3);
+    expect(h.sleeps[0]).toBeGreaterThan(0);
+  });
+
+  it("waits until the announced quota reset plus two minutes instead of the generic backoff", async () => {
+    const h = harness({ fallback: false, script: (_c, n) => (n === 0 ? failed("quota exhausted; resets in 2h 25m (2026-12-21 12:50)") : FIXED) });
+    const now = h.clock();
+    const resetAt = new Date(2026, 11, 21, 12, 50).getTime();
+    await h.fixer.run(FABRIC.repo);
+    // the harness clock is UTC midnight; whatever the zone, the wait is capped at six hours and never negative
+    const expected = Math.min(Math.max(resetAt + 120_000 - now, 0), 6 * 3_600_000);
+    expect(h.sleeps).toEqual([expected]);
+    expect(h.rows().find((r) => r.outcome === "waiting_for_model")!.detail).toContain("quota reset plus 2 min");
+    expect(h.state.get().backoffIndex).toBe(0);
+    expect(h.group().state).toBe("verifying");
+  });
+
+  it("caps a quota wait at six hours", async () => {
+    const h = harness({ fallback: false, script: (_c, n) => (n === 0 ? failed("quota exhausted; resets in 48h (2099-01-01 00:00)") : FIXED) });
+    await h.fixer.run(FABRIC.repo);
+    expect(h.sleeps).toEqual([6 * 3_600_000]);
+  });
+
+  it("a quota failure still triggers the Ollama fallback after two in a row", async () => {
+    const h = harness({ script: (call) => (call.spec.id === "primary" ? failed("quota exhausted; resets in 1h") : done("RESULT: fixed — local")) });
+    await h.fixer.run(FABRIC.repo);
+    expect(h.group()).toMatchObject({ state: "verifying", worker: { id: "fallback" } });
+    expect(h.rows().some((r) => r.outcome === "switched_to_fallback")).toBe(true);
+  });
+});
+
+describe("Fixer: preflight", () => {
+  const OK = done("OK");
+
+  it("runs the tiny prompt through the runner, logs it and changes nothing in the ledger", async () => {
+    const h = harness({ script: () => OK });
+    await h.fixer.preflight();
+    expect(h.runs).toHaveLength(1);
+    expect(h.runs[0]).toMatchObject({ key: "preflight", timeoutMs: 120_000, spec: { id: "primary" } });
+    expect(h.runs[0]!.prompt).toContain("Reply with the single word OK");
+    expect(h.rows().find((r) => r.step === "preflight")).toMatchObject({ outcome: "ok", worker: "primary" });
+    expect(h.group()).toMatchObject({ state: "queued" });
+    expect(h.commands()).toEqual([]);
+  });
+
+  it("logs preflight_failed with the raw error and falls back to Ollama when the primary cannot answer", async () => {
+    const h = harness({ script: (call) => (call.spec.id === "primary" ? failed("error: unknown flag --wat") : OK) });
+    await h.fixer.preflight();
+    const failedRow = h.rows().find((r) => r.outcome === "preflight_failed")!;
+    expect(failedRow).toMatchObject({ step: "preflight", worker: "primary" });
+    expect(failedRow.detail).toContain("unknown flag --wat");
+    expect(h.state.get().active).toBe("fallback");
+    expect(h.rows().find((r) => r.outcome === "switched_to_fallback")).toBeDefined();
+    expect(h.group().state).toBe("queued");
+  });
+
+  it("throws when both workers fail, with both raw errors, and leaves the ledger alone", async () => {
+    const h = harness({ script: (call) => failed(`error: ${call.spec.id} is broken`) });
+    await expect(h.fixer.preflight()).rejects.toThrow(/primary[\s\S]*primary is broken[\s\S]*fallback[\s\S]*fallback is broken/);
+    expect(h.rows().filter((r) => r.outcome === "preflight_failed")).toHaveLength(2);
+    expect(h.group()).toMatchObject({ state: "queued" });
+    expect(h.state.get().active).toBe("primary");
+  });
+
+  it("throws when the primary fails and there is no fallback or Ollama is down", async () => {
+    const none = harness({ fallback: false, script: () => failed("error: nope") });
+    await expect(none.fixer.preflight()).rejects.toThrow(/nope/);
+    expect(none.runs).toHaveLength(1);
+    const down = harness({ ollama: () => false, script: () => failed("error: nope") });
+    await expect(down.fixer.preflight()).rejects.toThrow(/nope/);
+    expect(down.runs).toHaveLength(1);
+  });
+
+  it("waits and backs off on a transient failure instead of exiting", async () => {
+    const h = harness({ fallback: false, script: (_c, n) => (n < 2 ? failed("This Claude plan is unavailable") : OK) });
+    await h.fixer.preflight();
+    expect(h.sleeps).toEqual([60_000, 5 * 60_000]);
+    expect(h.runs).toHaveLength(3);
+    expect(h.rows().filter((r) => r.outcome === "waiting_for_model")).toHaveLength(2);
+    expect(h.state.get()).toMatchObject({ consecutiveTransient: 0, backoffIndex: 0 });
+  });
+
+  it("waits for a quota reset in the preflight", async () => {
+    const h = harness({ fallback: false, script: (_c, n) => (n === 0 ? failed("quota exhausted; resets in 1h") : OK) });
+    await h.fixer.preflight();
+    expect(h.sleeps).toEqual([62 * 60_000]);
+  });
+
+  it("switches to the fallback after repeated transient failures", async () => {
+    const h = harness({ script: (call) => (call.spec.id === "primary" ? LIMITED : OK) });
+    await h.fixer.preflight();
+    expect(h.state.get().active).toBe("fallback");
+    expect(h.runs.map((r) => r.spec.id)).toEqual(["primary", "primary", "fallback"]);
+  });
+
+  it("counts a runner that throws, an empty answer and an error message as no answer", async () => {
+    for (const script of [
+      () => {
+        throw new Error("spawn tirion ENOENT");
+      },
+      () => done(""),
+    ]) {
+      const h = harness({ fallback: false, script });
+      await expect(h.fixer.preflight()).rejects.toThrow(PreflightError);
+    }
+  });
+
+  it("tries the primary on the fallback side too: when only the fallback is active and fails, the primary is tried", async () => {
+    const first = harness({ script: () => OK });
+    first.state.update({ active: "fallback", switchedAt: first.clock(), lastProbeAt: first.clock() });
+    const h = harness({ restartOf: first, script: (call) => (call.spec.id === "fallback" ? failed("error: model missing") : OK) });
+    await h.fixer.preflight();
+    expect(h.state.get().active).toBe("primary");
+    expect(h.rows().find((r) => r.outcome === "switched_to_primary")).toBeDefined();
   });
 });
 

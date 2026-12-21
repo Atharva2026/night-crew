@@ -7,7 +7,11 @@ import { RunLogger } from "../src/log/run-logger.js";
 import { runShift } from "../src/shift.js";
 import { FileGroupLedger } from "../src/state/ledger.js";
 import type { WorkerRunInput } from "../src/worker/profile.js";
-import { FIXED, LIMITED } from "./fixer-helpers.js";
+import { FIXED, LIMITED, done, failed } from "./fixer-helpers.js";
+
+/** The preflight asks for "OK"; every other prompt goes to the test's own script. */
+const OK = done("OK");
+const isPreflight = (input: WorkerRunInput) => input.key === "preflight";
 import { SHA, fakeGit } from "./git-helpers.js";
 import { ROOT, fakeWeb, readJsonl, rules, sonarIssue, targets, tmpConfig } from "./helpers.js";
 
@@ -28,6 +32,7 @@ describe("runShift with the real Fixer", () => {
       fetch: web.fetch,
       git: git.git,
       worker: async (input) => {
+        if (isPreflight(input)) return OK;
         seen.push(input);
         return FIXED;
       },
@@ -56,7 +61,7 @@ describe("runShift with the real Fixer", () => {
       date: "2026-12-21",
       fetch: web.fetch,
       git: fakeGit({ "-c": () => "1\t1\tsrc/file1.ts\n" }).git,
-      worker: async () => (n++ === 0 ? LIMITED : FIXED),
+      worker: async (input) => (isPreflight(input) ? OK : n++ === 0 ? LIMITED : FIXED),
       sleep: async (ms) => void sleeps.push(ms),
     });
     expect(sleeps).toHaveLength(1);
@@ -82,7 +87,8 @@ describe("runShift with the real Fixer", () => {
         now: () => new Date(Date.now()),
         shift: {
           git: git.git,
-          worker: async ({ prompt }) => {
+          worker: async ({ prompt, key }) => {
+            if (key === "preflight") return OK;
             calls++;
             changed = /src\/file\d\.ts/.exec(prompt)![0];
             return FIXED;
@@ -99,6 +105,65 @@ describe("runShift with the real Fixer", () => {
     expect(await run(["fix-one", "--target", "Atharva2026/fabric.js", "--limit", "5"])).toBe(0);
     expect(calls).toBe(2);
     expect(states()).toEqual(["verifying", "verifying"]);
+  });
+
+  it("--retry-gave-up requeues a worker failure but not a real could_not_fix", async () => {
+    const web = fakeWeb({ issues: { [FABRIC]: [sonarIssue(FABRIC, 1), sonarIssue(FABRIC, 2)] } });
+    const cwd = mkdtempSync(join(tmpdir(), "nc-retry-"));
+    const git = fakeGit({ "-c": () => "1\t1\tsrc/file1.ts\n" });
+    let mode: "broken" | "fixed" = "broken";
+    const out: string[] = [];
+    const run = (argv: string[]) =>
+      runCli(argv, {
+        cwd,
+        env: { TARGETS_FILE: join(ROOT, "targets.json"), RULES_FILE: join(ROOT, "rules.json") },
+        io: { out: (l) => out.push(l), err: (l) => out.push(`err: ${l}`) },
+        fetch: web.fetch,
+        now: () => new Date(Date.now()),
+        shift: {
+          git: git.git,
+          worker: async ({ key, prompt }) => {
+            if (key === "preflight") return OK;
+            if (mode === "fixed") return FIXED;
+            return prompt.includes("src/file1.ts") ? done("I looked but did not finish.") : done("RESULT: could_not_fix — needs an API change");
+          },
+        },
+      });
+    const ledger = () => new FileGroupLedger(join(cwd, "state", "groups.json"));
+
+    expect(await run(["fix-one", "--target", "Atharva2026/fabric.js", "--limit", "5"])).toBe(0);
+    const gaveUp = () => ledger().list().map((g) => g.reason ?? "").sort();
+    expect(gaveUp()).toEqual([expect.stringMatching(/^could not fix: /), expect.stringMatching(/^worker failed: .* after 3 attempts$/)]);
+
+    mode = "fixed";
+    expect(await run(["fix-one", "--target", "Atharva2026/fabric.js", "--limit", "5", "--retry-gave-up"])).toBe(0);
+    expect(ledger().list().map((g) => g.state).sort()).toEqual(["gave_up", "verifying"]);
+    expect(ledger().list().find((g) => g.state === "gave_up")!.reason).toMatch(/^could not fix/);
+    expect(readJsonl(join(cwd, "runs")).find((r) => r.step === "retry_gave_up")).toMatchObject({ outcome: "requeued", detail: expect.stringContaining("1 group(s)") });
+  });
+
+  it("exits non-zero without touching the ledger when the preflight fails, for shift and fix-one", async () => {
+    const web = fakeWeb({ issues: { [FABRIC]: [sonarIssue(FABRIC, 1)] } });
+    const cwd = mkdtempSync(join(tmpdir(), "nc-preflight-"));
+    const git = fakeGit();
+    const err: string[] = [];
+    const run = (argv: string[]) =>
+      runCli(argv, {
+        cwd,
+        env: { TARGETS_FILE: join(ROOT, "targets.json"), RULES_FILE: join(ROOT, "rules.json"), OLLAMA_BASE_URL: "http://127.0.0.1:1" },
+        io: { out: () => {}, err: (l) => err.push(l) },
+        fetch: web.fetch,
+        now: () => new Date(Date.now()),
+        shift: { git: git.git, worker: async () => failed("error: the worker is broken") },
+      });
+    expect(await run(["fix-one", "--target", "Atharva2026/fabric.js"])).toBe(1);
+    expect(await run(["shift", "--target", "Atharva2026/fabric.js"])).toBe(1);
+    expect(err).toHaveLength(2);
+    expect(err[0]).toMatch(/preflight failed/);
+    expect(web.calls.sonar).not.toContain(FABRIC); // only the Ollama reachability checks reached the fake fetch
+    expect(git.calls).toEqual([]);
+    expect(new FileGroupLedger(join(cwd, "state", "groups.json")).list()).toEqual([]);
+    expect(readJsonl(join(cwd, "runs")).some((r) => r.outcome === "preflight_failed")).toBe(true);
   });
 
   it("is wired through the CLI: --dry-run keeps the stub, otherwise the Fixer runs", async () => {

@@ -36,6 +36,10 @@ export type GroupRecord = {
   commit?: string;
   diff?: DiffStats;
   answer?: WorkerAnswer;
+  /** Worker runs that failed without a RESULT line and were not transient; the group gives up after three. */
+  attempts?: number;
+  /** Raw text of the last worker failure, kept when the group gave up on it. */
+  lastError?: string;
   /** The worker profile and model that produced the answer (and so the fix). */
   worker?: { id: string; model: string };
   /** Tokens and cost of the answering run, when the worker reported them. */
@@ -47,7 +51,10 @@ export type GroupRecord = {
 export type NewGroup = Pick<GroupRecord, "key" | "target" | "rule" | "files" | "issueKeys" | "lines"> & { issues?: IssueDetail[] };
 
 /** Fields `update` may change; the state moves only through `transition`. */
-export type GroupPatch = Partial<Pick<GroupRecord, "step" | "branch" | "commit" | "diff" | "answer" | "worker" | "usage">>;
+export type GroupPatch = Partial<Pick<GroupRecord, "step" | "branch" | "commit" | "diff" | "answer" | "worker" | "usage" | "attempts" | "lastError">>;
+
+/** Reason prefix of a group that gave up because the worker failed (infrastructure), not because it could not fix. */
+export const WORKER_FAILURE_PREFIX = "worker failed: ";
 
 /** Legal moves. `fixing -> queued` lets a restarted shift retry work that a crash interrupted. */
 export const TRANSITIONS: Record<GroupState, readonly GroupState[]> = {
@@ -56,7 +63,7 @@ export const TRANSITIONS: Record<GroupState, readonly GroupState[]> = {
   verifying: ["pr_open", "rejected", "gave_up"],
   pr_open: [],
   rejected: [],
-  gave_up: [],
+  gave_up: ["queued"], // only `requeueWorkerFailures` uses this
   skipped: [],
 };
 
@@ -121,6 +128,22 @@ export class FileGroupLedger {
     group.updatedAt = this.now().toISOString();
     this.save();
     return group;
+  }
+
+  /**
+   * Puts groups that gave up because of a worker/infrastructure failure back to queued, with their
+   * progress and failure fields cleared. A real could_not_fix stays gave_up. Returns the requeued keys.
+   */
+  requeueWorkerFailures(targets?: readonly string[]): string[] {
+    const keys: string[] = [];
+    for (const group of this.list({ state: "gave_up" })) {
+      if (targets !== undefined && !targets.includes(group.target)) continue;
+      if (!group.reason?.startsWith(WORKER_FAILURE_PREFIX)) continue;
+      this.transition(group.key, "queued");
+      this.update(group.key, { step: undefined, branch: undefined, answer: undefined, worker: undefined, usage: undefined, attempts: undefined, lastError: undefined });
+      keys.push(group.key);
+    }
+    return keys;
   }
 
   private save(): void {

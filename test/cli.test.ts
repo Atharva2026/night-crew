@@ -35,6 +35,11 @@ describe("parseArgs", () => {
     });
   });
 
+  it("parses --retry-gave-up for shift and fix-one", () => {
+    expect(parseArgs(["fix-one", "--target", "a/b", "--retry-gave-up"])).toMatchObject({ retryGaveUp: true });
+    expect(parseArgs(["shift", "--retry-gave-up", "--dry-run"])).toMatchObject({ retryGaveUp: true, dryRun: true });
+  });
+
   it("parses --limit and rejects a bad one", () => {
     expect(parseArgs(["fix-one", "--target", "a/b", "--limit", "3"])).toMatchObject({ command: "fix-one", target: "a/b", limit: 3 });
     for (const bad of ["0", "-1", "two", "1.5"]) expect(() => parseArgs(["fix-one", "--limit", bad])).toThrow(/--limit/);

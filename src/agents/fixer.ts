@@ -1,4 +1,6 @@
-import { existsSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { tool, type JsonValue } from "@future-agi/omega-core";
 import type { Config } from "../config/env.js";
 import type { Rules } from "../config/rules.js";
@@ -7,8 +9,8 @@ import type { GitRunner } from "../git/runner.js";
 import type { WorktreeManager } from "../git/worktrees.js";
 import type { LogEntry, RunLogger } from "../log/run-logger.js";
 import type { FetchLike } from "../sonar/client.js";
-import type { DiffStats, FileGroupLedger, GroupRecord } from "../state/ledger.js";
-import { classifyFailure, failureSummary, parseResult, parseTirionUsage, type TirionUsage } from "../worker/answer.js";
+import { WORKER_FAILURE_PREFIX, type DiffStats, type FileGroupLedger, type GroupRecord } from "../state/ledger.js";
+import { classifyFailure, failureSummary, parseResult, parseTirionUsage, quotaWaitMs, type TirionUsage } from "../worker/answer.js";
 import { ollamaReachable } from "../worker/ollama.js";
 import { answerPath, type WorkerList, type WorkerOutcome, type WorkerRunner, type WorkerSpec } from "../worker/profile.js";
 import type { WorkerStateStore } from "../worker/state.js";
@@ -26,6 +28,14 @@ export type FixerOutput = {
 
 /** What the workflow needs from a Fixer. */
 export type FixerService = { run(target: string, limit?: number): Promise<FixerOutput> };
+
+/** Thrown by `Fixer.preflight` when no worker answers a tiny prompt. */
+export class PreflightError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "PreflightError";
+  }
+}
 
 export type FixerDeps = {
   logger: RunLogger;
@@ -54,6 +64,15 @@ const IDENTITY = {
 /** How long the primary probe may take. */
 const PROBE_TIMEOUT_MS = 5 * 60_000;
 
+/** The preflight prompt may take this long. */
+const PREFLIGHT_TIMEOUT_MS = 120_000;
+
+/** A non-transient worker failure without a RESULT line is retried until this many runs failed in total. */
+export const MAX_WORKER_ATTEMPTS = 3;
+
+/** Longest raw worker error kept in the ledger. */
+const RAW_ERROR_MAX = 2000;
+
 /** Longest explanation kept in the ledger. */
 const EXPLANATION_MAX = 500;
 
@@ -65,7 +84,10 @@ type Attempt = {
   answer: { result: "fixed" | "could_not_fix"; explanation: string };
   spec: WorkerSpec;
   usage: TirionUsage;
-} | { failure: string; spec: WorkerSpec; usage: TirionUsage };
+} | { failure: string; raw: string; spec: WorkerSpec; usage: TirionUsage };
+
+type LogTarget = Pick<Target, "repo">;
+type PreflightRun = { ok: true } | { ok: false; transient: boolean; summary: string; raw: string; text: string };
 
 export type NumstatEntry = { path: string; added: number; deleted: number; binary: boolean };
 
@@ -114,7 +136,7 @@ export class Fixer implements FixerService {
     return out;
   }
 
-  private log(target: Target, group: Pick<GroupRecord, "issueKeys">, entry: Omit<LogEntry, "agent" | "target" | "issueKeys">): void {
+  private log(target: LogTarget, group: Pick<GroupRecord, "issueKeys">, entry: Omit<LogEntry, "agent" | "target" | "issueKeys">): void {
     this.deps.logger.log({ agent: "fixer", target: target.repo, issueKeys: group.issueKeys, ...entry });
   }
 
@@ -143,7 +165,7 @@ export class Fixer implements FixerService {
       rmSync(answerPath(tree.path, key), { force: true });
       if ("failure" in attempt) {
         this.log(target, record, { step: "tirion_done", outcome: "failed", detail: attempt.failure, worker: attempt.spec.id, model: attempt.spec.model, ...this.usageFields(attempt.usage) });
-        return this.finish(target, record, "gave_up", `worker failed: ${attempt.failure}`);
+        return this.finish(target, record, "gave_up", `${WORKER_FAILURE_PREFIX}${attempt.failure}`);
       }
       record = ledger.update(key, {
         step: "tirion_done",
@@ -234,7 +256,7 @@ export class Fixer implements FixerService {
 
   /** Runs the worker until it gives a usable answer or fails for good. Transient failures wait and retry here. */
   private async runWorker(target: Target, record: GroupRecord, path: string): Promise<Attempt> {
-    const { runner, state, workers, rules } = this.deps;
+    const { rules } = this.deps;
     const prompt = buildTask({
       repo: target.repo,
       branch: target.branch,
@@ -245,40 +267,66 @@ export class Fixer implements FixerService {
     });
     for (;;) {
       await this.waitUntilReady(target, record, path);
-      const spec = state.get().active === "fallback" && workers.fallback !== undefined ? workers.fallback : workers.primary;
+      const spec = this.activeSpec();
       await this.cleanWorktree(path);
-      const started = performance.now();
-      let outcome: WorkerOutcome;
-      try {
-        outcome = await runner({ spec, key: record.key, worktree: path, prompt });
-      } catch (error) {
-        outcome = { status: "failed", exitCode: -1, stdout: "", stderr: errorText(error), answer: "", durationMs: Math.round(performance.now() - started) };
-      }
+      const outcome = await this.runOnce(spec, record.key, path, prompt);
       const usage = parseTirionUsage(outcome.stderr);
       const base = { step: "tirion_run", durationMs: outcome.durationMs, worker: spec.id, model: spec.model, ...this.usageFields(usage) };
-
-      if (outcome.status === "timed_out" || outcome.status === "cancelled") {
-        const failure = `${outcome.status === "timed_out" ? "timed out" : "was cancelled"} after ${Math.round(outcome.durationMs / 1000)}s (limit ${Math.round(spec.timeoutMs / 60_000)} min)`;
-        this.log(target, record, { ...base, outcome: outcome.status, detail: failure });
-        this.recordHealthy();
-        return { failure, spec, usage };
-      }
       const parsed = outcome.status === "succeeded" ? parseResult(outcome.answer) : undefined;
       if (parsed !== undefined && parsed.result !== "unknown") {
         this.log(target, record, { ...base, outcome: "ok", detail: `RESULT: ${parsed.result}${parsed.explanation === "" ? "" : ` — ${parsed.explanation}`}` });
         this.recordHealthy();
         return { answer: { result: parsed.result, explanation: parsed.explanation }, spec, usage };
       }
+      // No RESULT line (or a non-zero exit): an infrastructure failure, never a could_not_fix.
       const evidence = this.failureEvidence(outcome);
       if (classifyFailure(...evidence) === "transient") {
-        await this.onTransient(target, record, spec, failureSummary(evidence.join("\n")));
+        await this.onTransient(target, record, spec, failureSummary(evidence.join("\n")), evidence.join("\n"));
         continue;
       }
-      const failure = outcome.status === "succeeded" ? "the answer has no RESULT line" : failureSummary(`${outcome.stderr}\n${outcome.stdout}`);
-      this.log(target, record, { ...base, outcome: "failed", detail: failure });
+      const failure = this.describeFailure(outcome, spec);
+      const raw = this.rawError(outcome);
       this.recordHealthy();
-      return { failure, spec, usage };
+      const attempts = (this.deps.ledger.get(record.key)?.attempts ?? 0) + 1;
+      this.deps.ledger.update(record.key, { attempts, lastError: raw });
+      const detail = `${failure} (attempt ${attempts} of ${MAX_WORKER_ATTEMPTS})`;
+      this.log(target, record, { ...base, outcome: outcome.status === "timed_out" || outcome.status === "cancelled" ? outcome.status : "failed", detail });
+      if (attempts >= MAX_WORKER_ATTEMPTS) return { failure: `${failure} after ${attempts} attempts`, raw, spec, usage };
     }
+  }
+
+  private activeSpec(): WorkerSpec {
+    const { state, workers } = this.deps;
+    return state.get().active === "fallback" && workers.fallback !== undefined ? workers.fallback : workers.primary;
+  }
+
+  /** Runs the worker once; a runner that throws counts as a failed run with the error as its stderr. */
+  private async runOnce(spec: WorkerSpec, key: string, worktree: string, prompt: string, timeoutMs?: number): Promise<WorkerOutcome> {
+    const started = performance.now();
+    try {
+      return await this.deps.runner({ spec, key, worktree, prompt, ...(timeoutMs === undefined ? {} : { timeoutMs }) });
+    } catch (error) {
+      return { status: "failed", exitCode: -1, stdout: "", stderr: errorText(error), answer: "", durationMs: Math.round(performance.now() - started) };
+    }
+  }
+
+  private describeFailure(outcome: WorkerOutcome, spec: WorkerSpec): string {
+    if (outcome.status === "timed_out" || outcome.status === "cancelled") {
+      return `${outcome.status === "timed_out" ? "timed out" : "was cancelled"} after ${Math.round(outcome.durationMs / 1000)}s (limit ${Math.round(spec.timeoutMs / 60_000)} min)`;
+    }
+    return outcome.status === "succeeded" ? "the answer has no RESULT line" : failureSummary(`${outcome.stderr}\n${outcome.stdout}`);
+  }
+
+  /** What the worker printed, for the ledger and the preflight line. */
+  private rawError(outcome: WorkerOutcome): string {
+    const body = outcome.answer !== "" ? outcome.answer : outcome.stdout;
+    const text = [`status=${outcome.status} exit=${outcome.exitCode}`, outcome.stderr.trim().slice(-1000), body.trim().slice(-1000)].filter((s) => s !== "").join("\n");
+    return text.slice(0, RAW_ERROR_MAX);
+  }
+
+  /** True when the worker returned a real reply to a probe: a clean exit, a non-empty answer that is not an error message. */
+  private answered(outcome: WorkerOutcome): boolean {
+    return outcome.status === "succeeded" && outcome.answer.trim() !== "" && classifyFailure(outcome.stderr, outcome.answer.slice(0, 500)) === "permanent";
   }
 
   /** The text that decides transient or permanent. A clean exit's long answer is real work, not an error message. */
@@ -307,7 +355,7 @@ export class Fixer implements FixerService {
   }
 
   /** A transient failure: not counted against the group. Switch to the fallback, or back off and let the loop retry. */
-  private async onTransient(target: Target, record: GroupRecord, spec: WorkerSpec, reason: string): Promise<void> {
+  private async onTransient(target: LogTarget, record: Pick<GroupRecord, "issueKeys">, spec: WorkerSpec, reason: string, fullText: string = reason): Promise<void> {
     const { state, config } = this.deps;
     const s = state.get();
     const streak = s.consecutiveTransient + 1;
@@ -330,20 +378,24 @@ export class Fixer implements FixerService {
     const unreachable = s.active === "fallback" && !(await this.fallbackUsable());
     const index = unreachable ? 0 : s.backoffIndex;
     const minutes = config.backoffMinutes[Math.min(index, config.backoffMinutes.length - 1)] ?? 30;
+    // A quota that says when it resets is waited out exactly (plus two minutes); everything else follows the backoff schedule.
+    const quotaMs = quotaWaitMs(fullText, this.now());
+    const waitMs = quotaMs ?? minutes * 60_000;
     state.update({
       ...(unreachable ? { active: "primary" as const, switchedAt: undefined, lastProbeAt: undefined, switchReason: undefined } : {}),
       consecutiveTransient: unreachable ? 1 : streak,
-      backoffIndex: index + 1,
-      nextAttemptAt: this.now() + minutes * 60_000,
+      backoffIndex: quotaMs === undefined ? index + 1 : index,
+      nextAttemptAt: this.now() + waitMs,
     });
-    this.log(target, record, { ...base, outcome: "waiting_for_model", detail: `${reason}; retry in ${minutes} min` });
+    const wait = quotaMs === undefined ? `retry in ${minutes} min` : `quota reset plus 2 min: retry at ${new Date(this.now() + waitMs).toISOString()} (in ${Math.ceil(waitMs / 60_000)} min)`;
+    this.log(target, record, { ...base, outcome: "waiting_for_model", detail: `${reason}; ${wait}` });
     if (unreachable) {
       this.log(target, record, { step: "worker_switch", outcome: "switched_to_primary", detail: "Ollama is not reachable; waiting for the primary instead", worker: "primary" });
     }
   }
 
   /** Sits out a saved backoff (it survives a restart), then, on the fallback, probes the primary when it is due. */
-  private async waitUntilReady(target: Target, record: GroupRecord, path: string): Promise<void> {
+  private async waitUntilReady(target: LogTarget, record: Pick<GroupRecord, "issueKeys">, path: string): Promise<void> {
     const { state, workers, config } = this.deps;
     const waitMs = (state.get().nextAttemptAt ?? 0) - this.now();
     if (waitMs > 0) await this.sleep(waitMs);
@@ -368,14 +420,79 @@ export class Fixer implements FixerService {
   }
 
   private async probePrimary(path: string): Promise<boolean> {
-    const { runner, workers } = this.deps;
+    const outcome = await this.runOnce(this.deps.workers.primary, "probe", path, PROBE_PROMPT, PROBE_TIMEOUT_MS);
+    rmSync(answerPath(path, "probe"), { force: true });
+    return this.answered(outcome);
+  }
+
+  // ---- preflight ----------------------------------------------------------------------------
+
+  /**
+   * Before any target is touched: runs a tiny prompt through the same runner, sandbox, profile and env as
+   * the real worker. A transient failure waits and backs off like a group would (and may switch to the
+   * fallback); any other failure is logged as `preflight_failed` with the raw error, the other worker is
+   * tried if it is usable, and when none answers this throws a `PreflightError`. Changes no group.
+   */
+  async preflight(): Promise<void> {
+    const { state, workers } = this.deps;
+    const ctx: LogTarget = { repo: "-" };
+    const none = { issueKeys: [] as string[] };
+    const dir = mkdtempSync(join(tmpdir(), "nc-preflight-"));
+    const path = join(dir, "work");
+    mkdirSync(path);
     try {
-      const outcome = await runner({ spec: workers.primary, key: "probe", worktree: path, prompt: PROBE_PROMPT, timeoutMs: PROBE_TIMEOUT_MS });
-      rmSync(answerPath(path, "probe"), { force: true });
-      return outcome.status === "succeeded" && outcome.answer.trim() !== "" && classifyFailure(outcome.stderr, outcome.answer.slice(0, 500)) === "permanent";
-    } catch {
-      return false;
+      for (;;) {
+        await this.waitUntilReady(ctx, none, path);
+        const spec = this.activeSpec();
+        const first = await this.preflightRun(ctx, none, spec, path);
+        if (first.ok) {
+          this.recordHealthy();
+          return;
+        }
+        if (first.transient) {
+          await this.onTransient(ctx, none, spec, first.summary, first.text);
+          continue;
+        }
+        const failures = [`${spec.id} (${spec.model}): ${first.raw}`];
+        const other = spec.id === "fallback" ? workers.primary : workers.fallback;
+        if (other !== undefined && other !== spec && (other.id === "primary" || (await this.fallbackUsable()))) {
+          const second = await this.preflightRun(ctx, none, other, path);
+          if (second.ok) {
+            const at = this.now();
+            const toFallback = other.id === "fallback";
+            state.update({
+              active: other.id === "fallback" ? "fallback" : "primary",
+              consecutiveTransient: 0,
+              backoffIndex: 0,
+              nextAttemptAt: undefined,
+              switchedAt: toFallback ? at : undefined,
+              lastProbeAt: toFallback ? at : undefined,
+              switchReason: toFallback ? first.summary : undefined,
+            });
+            this.log(ctx, none, { step: "worker_switch", outcome: toFallback ? "switched_to_fallback" : "switched_to_primary", detail: `preflight: ${spec.id} failed (${first.summary}), ${other.id} answered`, worker: other.id, model: other.model });
+            return;
+          }
+          failures.push(`${other.id} (${other.model}): ${second.raw}`);
+        }
+        throw new PreflightError(`preflight failed, no worker answered: ${failures.join(" | ")}`);
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
     }
+  }
+
+  private async preflightRun(ctx: LogTarget, none: Pick<GroupRecord, "issueKeys">, spec: WorkerSpec, path: string): Promise<PreflightRun> {
+    const outcome = await this.runOnce(spec, "preflight", path, PROBE_PROMPT, PREFLIGHT_TIMEOUT_MS);
+    rmSync(answerPath(path, "preflight"), { force: true });
+    const base = { step: "preflight", durationMs: outcome.durationMs, worker: spec.id, model: spec.model };
+    if (this.answered(outcome)) {
+      this.log(ctx, none, { ...base, outcome: "ok" });
+      return { ok: true };
+    }
+    const evidence = this.failureEvidence(outcome);
+    const raw = this.rawError(outcome);
+    this.log(ctx, none, { ...base, outcome: "preflight_failed", detail: raw });
+    return { ok: false, transient: classifyFailure(...evidence) === "transient", summary: failureSummary(evidence.join("\n")), raw, text: evidence.join("\n") };
   }
 }
 

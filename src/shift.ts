@@ -32,6 +32,8 @@ export type ShiftOptions = {
   fixLimit?: number;
   /** Log what the Fixer would do and change nothing: no worktrees, no worker, no commits. */
   dryRun?: boolean;
+  /** Put groups of the selected targets that gave up on a worker/infrastructure failure back to queued. */
+  retryGaveUp?: boolean;
   /** Runs one worker attempt. Defaults to the supervised Tirion (or Claude Code) worker; tests inject a fake. */
   worker?: WorkerRunner;
   /** Waits for backoff; tests inject one that does not sleep. */
@@ -66,15 +68,6 @@ export async function runShift(options: ShiftOptions): Promise<ShiftSummary> {
     worktreesDir: config.worktreesDir,
     checkouts: new CheckoutManager({ git, logger, workdirDir: config.workdirDir }),
   });
-  try {
-    const removed = await worktrees.cleanupOrphans(ledger, options.knownTargets ?? targets);
-    logger.log({ agent: "shift", target: "-", step: "worktree_cleanup", outcome: "ok", detail: `${removed.length} orphaned worktree(s) removed` });
-  } catch (error) {
-    logger.log({ agent: "shift", target: "-", step: "worktree_cleanup", outcome: "error", detail: error instanceof Error ? error.message : String(error) });
-  }
-  const health = new HealthTracker(join(config.stateDir, `health-${date}.json`));
-  const client = new SonarClient({ baseUrl: config.sonarBaseUrl, organization: config.sonarOrg, token: config.sonarToken, fetch: fetchFn });
-  const ctx = { target: "-" };
   const fixer = options.dryRun
     ? undefined
     : new Fixer({
@@ -92,6 +85,25 @@ export async function runShift(options: ShiftOptions): Promise<ShiftSummary> {
         ...(options.sleep ? { sleep: options.sleep } : {}),
         ...(options.now ? { now: options.now } : {}),
       });
+  // Before any target or ledger state is touched: does a worker answer at all? Throws when none does.
+  if (fixer) await fixer.preflight();
+  try {
+    const removed = await worktrees.cleanupOrphans(ledger, options.knownTargets ?? targets);
+    logger.log({ agent: "shift", target: "-", step: "worktree_cleanup", outcome: "ok", detail: `${removed.length} orphaned worktree(s) removed` });
+  } catch (error) {
+    logger.log({ agent: "shift", target: "-", step: "worktree_cleanup", outcome: "error", detail: error instanceof Error ? error.message : String(error) });
+  }
+  if (options.retryGaveUp) {
+    if (options.dryRun) {
+      logger.log({ agent: "shift", target: "-", step: "retry_gave_up", outcome: "dry_run", detail: "no group was requeued" });
+    } else {
+      const keys = ledger.requeueWorkerFailures(targets.map((t) => t.repo));
+      logger.log({ agent: "shift", target: "-", step: "retry_gave_up", outcome: "requeued", detail: `${keys.length} group(s) that gave up on a worker failure are queued again` });
+    }
+  }
+  const health = new HealthTracker(join(config.stateDir, `health-${date}.json`));
+  const client = new SonarClient({ baseUrl: config.sonarBaseUrl, organization: config.sonarOrg, token: config.sonarToken, fetch: fetchFn });
+  const ctx = { target: "-" };
   const limit = options.fixLimit;
   const limited: FixerService | undefined = fixer && limit !== undefined ? { run: (target, n = Infinity) => fixer.run(target, Math.min(n, limit)) } : fixer;
   const runner = new NightShiftRunner({ stateDir: config.stateDir, logger, ledger, ctx, source: client, rules, fetch: fetchFn, ...(limited ? { fixer: limited } : {}) });
