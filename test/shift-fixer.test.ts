@@ -24,6 +24,7 @@ describe("runShift with the real Fixer", () => {
     const git = fakeGit({ "-c": () => "1\t1\tsrc/file1.ts\n" });
     const seen: WorkerRunInput[] = [];
     const summary = await runShift({
+      noVerify: true,
       config,
       targets: [targets[0]!],
       rules,
@@ -54,6 +55,7 @@ describe("runShift with the real Fixer", () => {
     const sleeps: number[] = [];
     let n = 0;
     await runShift({
+      noVerify: true,
       config: { ...config, workersFile: join(config.stateDir, "none.json"), ollamaBaseUrl: "http://127.0.0.1:1" },
       targets: [targets[0]!],
       rules,
@@ -79,7 +81,7 @@ describe("runShift with the real Fixer", () => {
     let calls = 0;
     const out: string[] = [];
     const run = (argv: string[]) =>
-      runCli(argv, {
+      runCli([...argv, "--no-verify"], {
         cwd,
         env: { TARGETS_FILE: join(ROOT, "targets.json"), RULES_FILE: join(ROOT, "rules.json") },
         io: { out: (l) => out.push(l), err: (l) => out.push(`err: ${l}`) },
@@ -114,7 +116,7 @@ describe("runShift with the real Fixer", () => {
     let mode: "broken" | "fixed" = "broken";
     const out: string[] = [];
     const run = (argv: string[]) =>
-      runCli(argv, {
+      runCli([...argv, "--no-verify"], {
         cwd,
         env: { TARGETS_FILE: join(ROOT, "targets.json"), RULES_FILE: join(ROOT, "rules.json") },
         io: { out: (l) => out.push(l), err: (l) => out.push(`err: ${l}`) },
@@ -148,7 +150,7 @@ describe("runShift with the real Fixer", () => {
     const git = fakeGit();
     const err: string[] = [];
     const run = (argv: string[]) =>
-      runCli(argv, {
+      runCli([...argv, "--no-verify"], {
         cwd,
         env: { TARGETS_FILE: join(ROOT, "targets.json"), RULES_FILE: join(ROOT, "rules.json"), OLLAMA_BASE_URL: "http://127.0.0.1:1" },
         io: { out: () => {}, err: (l) => err.push(l) },
@@ -182,7 +184,7 @@ describe("runShift with the real Fixer", () => {
     expect(new FileGroupLedger(join(cwd, "state", "groups.json")).list()[0]!.state).toBe("queued");
 
     // A finished pass of the same date is reused by design, so the real run takes another date.
-    expect(await runCli(["shift", "--target", "Atharva2026/fabric.js", "--date", "2026-12-22"], { ...common, shift: { git: git.git, worker: async () => FIXED } })).toBe(0);
+    expect(await runCli(["shift", "--target", "Atharva2026/fabric.js", "--date", "2026-12-22", "--no-verify"], { ...common, shift: { git: git.git, worker: async () => FIXED } })).toBe(0);
     expect(new FileGroupLedger(join(cwd, "state", "groups.json")).list()[0]!.state).toBe("verifying");
   });
 });

@@ -2,6 +2,8 @@ import { defineWorkflow, inputStep, outputStep, toolStep } from "@future-agi/ome
 import { createFixerTool, type FixerService } from "../agents/fixer.js";
 import { FIXER_TOOL_NAME, createFixerStubTool } from "../agents/fixer-stub.js";
 import { GUIDELINES_TOOL_NAME, createGuidelinesTool } from "../agents/guidelines.js";
+import { createVerifierTool, VERIFIER_TOOL_NAME, type VerifierService } from "../agents/verifier.js";
+import { createVerifierStubTool } from "../agents/verifier-stub.js";
 import { createScoutTool, type IssueSource, type ScoutResult } from "../agents/scout.js";
 import { createTriageTool, type TriageToolOutput } from "../agents/triage.js";
 import type { Rules } from "../config/rules.js";
@@ -19,11 +21,13 @@ export type WorkflowDeps = {
   fetch: FetchLike;
   /** The real Fixer. Without one the workflow runs the dry-run stub, which changes nothing. */
   fixer?: FixerService;
+  /** The real Verifier. With a real Fixer but no Verifier (`--no-verify`) groups stay in `verifying`. */
+  verifier?: VerifierService;
 };
 
 /**
- * The per-target pipeline: read_guidelines -> scout -> triage -> fixer (the real one, or the dry-run
- * stub when none is given). Every step is a tool step. Tool definitions ride on the workflow, so a resumed runner has them.
+ * The per-target pipeline: read_guidelines -> scout -> triage -> fixer -> verifier (the real ones, or the dry-run
+ * stubs when no Fixer is given). Every step is a tool step. Tool definitions ride on the workflow, so a resumed runner has them.
  */
 export function buildNightShiftWorkflow(deps: WorkflowDeps) {
   const { logger, ctx } = deps;
@@ -71,6 +75,13 @@ export function buildNightShiftWorkflow(deps: WorkflowDeps) {
         },
       });
 
+  // Dry run (no Fixer): stub Fixer, then stub Verifier. A real Fixer is followed by the real Verifier when there is one.
+  const verifyStep = deps.verifier
+    ? toolStep("verify", createVerifierTool(deps.verifier), { arguments: { target: "{{input.target}}", fixed: "{{nodes.fix.content.processed}}" } })
+    : deps.fixer
+      ? undefined
+      : toolStep("verify", createVerifierStubTool(logger, deps.ledger), { arguments: { target: "{{input.target}}", fixed: "{{nodes.fix.content.processed}}" } });
+
   return defineWorkflow({
     id: "night-shift-target",
     name: "Night shift target pass",
@@ -82,9 +93,10 @@ export function buildNightShiftWorkflow(deps: WorkflowDeps) {
         arguments: { target: "{{input.target}}", projectKey: "{{input.projectKey}}", issues: "{{nodes.scout.content.issues}}" },
       }),
       fixStep,
-      outputStep("final", { inputFrom: "nodes.fix.content" }),
+      ...(verifyStep === undefined ? [] : [verifyStep]),
+      outputStep("final", { inputFrom: verifyStep === undefined ? "nodes.fix.content" : "nodes.verify.content" }),
     ],
   });
 }
 
-export { FIXER_TOOL_NAME, GUIDELINES_TOOL_NAME };
+export { FIXER_TOOL_NAME, GUIDELINES_TOOL_NAME, VERIFIER_TOOL_NAME };

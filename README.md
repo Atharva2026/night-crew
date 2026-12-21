@@ -2,7 +2,7 @@
 
 An [Omega](https://github.com/future-agi/omega) agent team that pays down tech debt every night. For each target GitHub repo it reads the open SonarQube Cloud issues, keeps only the safe ones, and groups them into one pull request per file per rule.
 
-**Status: phase 0.** Scout and Triage are real. The Fixer is a stub that logs what it would do. Opening PRs comes in phase 1.
+**Status: phase 2.** Scout, Triage, the Fixer (a supervised Tirion worker) and the strict Verifier are real: a fix becomes a draft pull request on the fork, is checked against SonarQube Cloud's own analysis of that PR, and only then is marked ready for review. Nothing is ever merged, and nothing touches an upstream repo. `--dry-run` keeps both agents as stubs.
 
 ## The agents
 
@@ -11,7 +11,8 @@ An [Omega](https://github.com/future-agi/omega) agent team that pays down tech d
 | Guidelines | Checks whether the target has `AGENTS.md` / `CONTRIBUTING.md` on its branch. | no |
 | Scout | Calls `api/issues/search` on SonarQube Cloud (public projects, `SONAR_TOKEN` optional) and normalizes the open issues. | no |
 | Triage | Keeps issues whose rule is in `rules.json`'s allowlist, drops `.github/`, `scripts/`, lockfiles and rule S4036, groups by file and rule, caps a group at 40 changed lines and 3 files, and queues each group in the ledger under an idempotency key. | no |
-| Fixer (stub) | Logs, per queued group, the fix, guidelines and install/test/lint commands it would use. Changes nothing. | no |
+| Fixer | Fixes each queued group in its own worktree with the worker and commits it (phase 1). In `--dry-run` it is a stub that logs what it would do. | yes (the worker) |
+| Verifier | Does not trust the Fixer: re-checks the diff, runs install, test and lint itself against the night's baseline, opens a draft PR on the fork, waits for the SonarQube Cloud PR analysis and marks the PR ready (phase 2). | no |
 
 There is no model API key. Every phase 0 step is deterministic code. A step that needs a model later runs as a supervised command subagent (`tirion --prompt` or Claude Code's `claude -p`) built with Omega's `createShellSubagentProfile`. `MODEL_PROVIDER` in `.env` (`cli`, `anthropic`, `ollama`) is the switch for adding an API key or Ollama without code changes.
 
@@ -21,7 +22,7 @@ There is no model API key. Every phase 0 step is deterministic code. A step that
 targets.json (priority order) --> shift loop (src/shift.ts)
                                      |  per target, per pass
                                      v
-  Omega workflow: input -> read_guidelines -> scout -> triage -> fix (stub) -> final
+  Omega workflow: input -> read_guidelines -> scout -> triage -> fix -> verify -> final
                                      |
           state/workflow-runs.json   |  FileWorkflowRunStore + thread checkpointer (one thread per date/target/pass)
           state/tool-journal.json    |  durable tool journal: finished tool steps replay, not re-run
@@ -51,12 +52,26 @@ The plan for all of phase 1 is in [`docs/plans/phase1.md`](docs/plans/phase1.md)
 - **`--retry-gave-up`.** `npm run fix-one -- --target <owner/name> --retry-gave-up` (also on `shift`) puts groups of the selected targets whose state is `gave_up` with a `worker failed: ...` reason back to `queued`, with their attempts and progress cleared. Groups that gave up with `could not fix: ...` stay as they are.
 - **Dry run.** `npm run shift -- --dry-run` keeps the old stub: it logs what would be fixed and changes nothing.
 - **fix-one.** `npm run fix-one -- --target <owner/name> [--limit 1] [--dry-run] [--retry-gave-up]` runs Scout, Triage and the Fixer for one target, takes at most N groups (default 1) in a single pass, and stops. Every run is its own pass, so it can be repeated on the same day.
-- **Still to come:** the Verifier.
 
-Notes for the rest of phase 1:
+### Phase 2: the strict Verifier
 
-- Share one dependency store across worktrees (one pnpm store, one npm cache) so disk use stays flat.
-- Follow each target's `AGENTS.md` / `CONTRIBUTING.md` (Conventional Commits, English, never `--no-verify`).
+The plan is in [`docs/plans/phase2.md`](docs/plans/phase2.md). The workflow is now `... fix -> verify -> final`. A group the Fixer leaves in `verifying` goes through these steps, each saved in the ledger (`verify` progress, keyed by the commit):
+
+1. **Diff re-check** against `origin/<branch>` by the Verifier itself: at most 40 changed lines and 3 files, only files that hold the group's issues, no lockfiles, config files, `.github/` or `scripts/`, exactly one commit with a Conventional Commit subject, no attribution trailers (`Co-Authored-By`, "generated with", tool names), author and committer equal to the configured git identity, and no change to exported or declared signatures of TS/JS files. The signature check scans the whole file before and after (so multi-line signatures count), compares the heads of exports, functions, classes, methods, class properties, interfaces, enums and type aliases, and rejects anything it cannot read.
+2. **Install, test, lint** in the group's worktree with a fixed `PATH` (the package managers are resolved to absolute paths), `CI=true`, and one shared dependency store (`workdir/store`: `npm_config_cache`, `npm_config_store_dir`, `COREPACK_HOME`). Each command has a timeout (20 minutes, `VERIFY_TIMEOUT_MINUTES`). A failing install is retried once; a second failure skips the group (`install_failed`), never counted against the Fixer.
+3. **Baseline.** Once per night per target, the default branch is installed and tested on a clean detached checkout (`worktrees/<target>/_baseline`, deleted afterwards) and its failing test ids and lint problems are cached in `state/baseline.json`. A group fails only on tests that fail with the fix and not in the baseline, and on lint problems the default branch does not have. If the default branch cannot be installed every group of the night is skipped (`baseline_unavailable`); a failure no test id can be read from, on a default branch that fails too, is `tests_inconclusive`.
+4. **Push and draft PR.** The commit is pushed to `origin` (the fork; the Verifier refuses any other remote) after `git ls-remote` shows it is not already there; an existing open PR for the branch is reused; otherwise `gh pr create --draft` opens one against the fork's default branch with the `night-shift` label (created if missing). Title = the commit subject. The body has the Sonar issue links, the RESULT line and the worker's answer, the test and lint results (command, counts, duration), the gate result and the worker and model that made the fix. `gh` is resolved to an absolute path (`GH_BIN` overrides) and every call names the fork with `--repo`.
+5. **SonarQube Cloud PR analysis.** `api/project_pull_requests/list`, `api/qualitygates/project_status?pullRequest=<n>` and `api/issues/search?pullRequest=<n>` are polled (30 s, 1, 2, 3, then 5 minutes) for up to 20 minutes (`SONAR_ANALYSIS_TIMEOUT_MINUTES`) until an analysis of the pushed commit appears. The original issue keys must no longer be open, the gate must be OK and the PR must introduce no new issues. No analysis in time is infrastructure: the PR stays a draft and the group is `skipped` with `sonar_analysis_timeout`.
+6. **Retries.** A failed check goes back to the Fixer with the exact reason (failing test output, new rule keys and messages, or the diff violation), in the same worktree, resuming the worker session (`--session-id nc-<key>-primary --resume-existing`). The result is amended into the one commit and the pushed branch is replaced with `--force-with-lease`. At most 2 retries per group. After that the group is `gave_up` with the full reason, the draft PR is closed with a comment holding the reason, the remote branch is deleted and the worktree removed.
+7. **Success.** The body is rewritten with the gate result, `gh pr ready` marks the PR ready for review (the label stays), the ledger state becomes `pr_open` with the PR url, and the worktree is removed.
+
+**Restarts.** The retry count and its reason are written in one ledger update, so an attempt is never counted twice; the retry itself, the push, the PR, the Sonar verdict, the body, `gh pr ready` and giving up (close, delete) are separate checkpoints. A restart never repeats a finished step, never pushes a commit twice, never opens a second PR for a group (it looks the branch up first) and never closes a PR twice. Tests kill the Verifier at each of these steps and restart it.
+
+**Network errors** to GitHub, SonarQube or the git remote are transient: the step backs off 1, 5, 15 minutes (then 15 again, `NETWORK_BACKOFF_MINUTES`) and retries without consuming a retry. After `NETWORK_MAX_WAITS` (12) waits in a row the group is skipped as `network_unavailable`. Other GitHub or remote errors skip the group (`github_error`, `git_remote_error`); none of them is held against the Fixer.
+
+**Disk safety.** The shared store keeps installs from being repeated per worktree and is emptied after a target when it outgrows `STORE_MAX_GIB` (8). Worktrees (the baseline one included) are deleted as soon as their group is final, and startup removes leftovers. Before each group the Fixer and the Verifier check free space; below 4 GiB (`MIN_FREE_DISK_GIB`) they first delete the baseline worktree and the store, and if that is not enough the shift stops cleanly: it writes `runs/<date>-stop-report.md` (free space, what uses the disk, the groups left unfinished), logs `disk_stop`, prints the path and exits 0. Every group resumes from its last saved step on the next run.
+
+**Flags.** `--no-verify` (on `shift` and `fix-one`) runs the real Fixer and leaves groups in `verifying`. `--dry-run` uses the stubs for both agents: it logs `would_fix` and `would_verify`, and opens, pushes and runs nothing. `npm run fix-one -- --target <owner/name> [--limit N]` now runs Scout, Triage, the Fixer and the Verifier for at most N groups of one target. Before any target is touched the Verifier's preflight checks that `gh auth status` succeeds.
 
 ## Setup
 
@@ -75,6 +90,8 @@ The Omega packages come from npm as `@future-agi/omega-core`, `@future-agi/omega
 npm run shift                                   # all targets, today's date
 npm run shift -- --target Atharva2026/fabric.js # one target
 npm run shift -- --date 2026-12-21              # name the shift (and its checkpoint threads)
+npm run shift -- --no-verify                    # fix and commit, but do not verify or open PRs
+npm run fix-one -- --target Atharva2026/fabric.js --limit 1   # Scout, Triage, Fixer and Verifier for one group
 ```
 
 For a nightly run, schedule `npm run shift` with cron or launchd, for example `0 1 * * * cd /path/to/night-crew && npm run shift`.
@@ -95,6 +112,7 @@ npm run test:coverage   # vitest + v8, writes coverage/lcov.info, fails below 80
   - `WORKDIR_DIR` (default `workdir`): one clone per target, `<owner>__<repo>`.
   - `WORKTREES_DIR` (default `worktrees`): one git worktree per issue group, `<target>/<idempotency-key>`.
   - Both are relative to the repo root like `STATE_DIR`, and gitignored.
+  - Verifier: `GH_BIN` (absolute path of `gh`), `VERIFY_TIMEOUT_MINUTES` (20), `SONAR_ANALYSIS_TIMEOUT_MINUTES` (20), `NETWORK_BACKOFF_MINUTES` (`1,5,15`), `NETWORK_MAX_WAITS` (12), `MIN_FREE_DISK_GIB` (4), `STORE_DIR` (default `<WORKDIR_DIR>/store`), `STORE_MAX_GIB` (8). `gh` must be signed in (`gh auth login`); `SONAR_TOKEN` stays optional because the fork projects are public.
   - Worker: `WORKERS_FILE` (default `workers.json`, optional), `WORKER_TIMEOUT_MINUTES` (15), `WORKER_BACKOFF_MINUTES` (`1,5,15,30`), `FALLBACK_AFTER_FAILURES` (2), `FALLBACK_PROBE_MINUTES` (30). `OLLAMA_BASE_URL` defaults to `http://127.0.0.1:11434`.
 
 ## CI

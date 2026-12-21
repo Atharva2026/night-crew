@@ -1,0 +1,459 @@
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { MAX_RETRIES, SONAR_POLL_SECONDS } from "../src/agents/verifier.js";
+import { FIXED, done } from "./fixer-helpers.js";
+import { FABRIC } from "./git-helpers.js";
+import { FILE, ISSUE, PASS_OUTPUT, PROJECT, TARGET, bad, ok, verifierHarness, type CommandScript } from "./verifier-helpers.js";
+
+const MIN = 60_000;
+
+describe("Verifier: a passing group", () => {
+  it("checks, installs, tests, lints, pushes, opens a draft PR, waits for Sonar and marks it ready", async () => {
+    const h = verifierHarness();
+    h.sonar.appearsAfter = 2;
+    h.passing(1);
+
+    expect(await h.verifier.run(FABRIC.repo)).toEqual({ processed: 1, prOpen: 1, gaveUp: 0, skipped: 0 });
+
+    const g = h.group();
+    expect(g).toMatchObject({ state: "pr_open", pr: { number: 1, url: "https://github.com/Atharva2026/fabric.js/pull/1" } });
+    expect(g.verify).toMatchObject({ diffOk: true, installOk: true, pushed: true, ready: true, bodyFinal: true, sonar: { gate: "OK", stillOpen: [], newIssues: [] } });
+    expect(existsSync(join(h.dir, "worktrees", "Atharva2026_fabric.js", "g1"))).toBe(false);
+
+    // The diff is checked against the base branch by the Verifier itself.
+    expect(h.commands()).toContain("-c core.quotepath=off diff --numstat --no-renames origin/master...HEAD");
+    expect(h.commands()).toContain("rev-list --count origin/master..HEAD");
+
+    // Baseline on a clean checkout of the default branch, once; then install, test and lint of the fix itself.
+    expect(h.commandLog.map((c) => `${c.kind}${c.baseline ? ":baseline" : ""}`)).toEqual(["install:baseline", "test:baseline", "lint:baseline", "install", "test", "lint"]);
+    expect(h.commandLog[3]!.request.cwd).toBe(join(h.dir, "worktrees", "Atharva2026_fabric.js", "g1"));
+    expect(h.commandLog[0]!.request).toMatchObject({ command: TARGET.install, timeoutMs: 20 * MIN });
+    expect(h.commandLog[0]!.request.env).toMatchObject({ npm_config_store_dir: join(h.config.storeDir, "pnpm"), CI: "true", PATH: "/usr/bin:/bin" });
+    expect(existsSync(join(h.dir, "worktrees", "Atharva2026_fabric.js", "_baseline"))).toBe(false);
+
+    // Pushed once, to the fork, the commit itself; PR opened as a draft against the fork's default branch.
+    expect(h.repo.pushes).toEqual([["push", "origin", `${g.commit}:refs/heads/${g.branch}`]]);
+    expect(h.gh.count("pr create")).toBe(1);
+    const created = h.gh.calls.find((a) => a.slice(0, 2).join(" ") === "pr create")!;
+    expect(created).toEqual(expect.arrayContaining(["--repo", "Atharva2026/fabric.js", "--base", "master", "--head", g.branch!, "--draft", "--label", "night-shift", "--title", "fix(sonar): resolve typescript:S7773 in src/util/misc.ts"]));
+    expect([...h.gh.repos]).toEqual(["Atharva2026/fabric.js"]);
+    expect(h.gh.labels.has("night-shift")).toBe(true);
+
+    // Sonar was polled with backoff (30 s, then 60 s), the body was finalised and the PR marked ready.
+    expect(h.sleeps).toEqual([30_000, 60_000]);
+    const pr = h.gh.prs[0]!;
+    expect(pr.draft).toBe(false);
+    expect(pr.labels).toEqual(["night-shift"]);
+    expect(pr.body).toContain(`https://sonarcloud.io/project/issues?id=${PROJECT}&open=g1-i1&issues=g1-i1`);
+    expect(pr.body).toContain("RESULT: fixed — used Number.parseInt");
+    expect(pr.body).toContain("`pnpm run test:vitest` passed");
+    expect(pr.body).toContain("12 passed");
+    expect(pr.body).toContain("SonarQube quality gate: **OK**");
+    expect(pr.body).toContain("Worker `primary`, model `claude-sonnet`");
+    expect(pr.state).toBe("OPEN");
+    expect(h.gh.count("pr close")).toBe(0);
+    expect(h.steps()).toEqual(expect.arrayContaining(["verifier:baseline:recorded", "verifier:diff_check:ok", "verifier:push:ok", "verifier:pr_open:created_draft", "verifier:sonar_wait:analysed", "verifier:pr_ready:ok", "verifier:group_final:pr_open"]));
+  });
+
+  it("records the baseline once per night and reuses it for the next group", async () => {
+    const h = verifierHarness({ moreGroups: 1 });
+    h.passing(1);
+    h.passing(2);
+    await h.verifier.run(FABRIC.repo);
+    expect(h.kinds("install").filter((c) => c.baseline)).toHaveLength(1);
+    expect(h.ledger.list({ state: "pr_open" })).toHaveLength(2);
+    // A new Verifier the same night still uses it; another night records a new one.
+    const again = h.deps.baselines.get(FABRIC.repo, "2026-12-21");
+    expect(again?.installOk).toBe(true);
+    expect(h.deps.baselines.get(FABRIC.repo, "2026-12-22")).toBeUndefined();
+  });
+
+  it("takes at most N groups and ignores groups in other states", async () => {
+    const h = verifierHarness({ moreGroups: 2 });
+    h.ledger.transition("g3", "skipped");
+    h.passing(1);
+    h.passing(2);
+    expect(await h.verifier.run(FABRIC.repo, 1)).toMatchObject({ processed: 1, prOpen: 1 });
+    expect(h.ledger.list({ state: "verifying" }).map((g) => g.key)).toEqual(["g2"]);
+    expect(await h.verifier.run(FABRIC.repo)).toMatchObject({ processed: 1 });
+    expect(await h.verifier.run(FABRIC.repo)).toEqual({ processed: 0, prOpen: 0, gaveUp: 0, skipped: 0 });
+    await expect(h.verifier.run("nobody/nothing")).rejects.toThrow(/unknown target/);
+  });
+
+  it("reuses an open PR it finds for the branch instead of opening a second one", async () => {
+    const h = verifierHarness();
+    h.passing(1);
+    h.gh.labels.add("night-shift");
+    const branch = h.group().branch!;
+    h.gh.prs.push({ number: 1, url: "https://github.com/Atharva2026/fabric.js/pull/1", head: branch, base: "master", title: "t", body: "", draft: true, state: "OPEN", labels: ["night-shift"], comments: [] });
+    await h.verifier.run(FABRIC.repo);
+    expect(h.gh.count("pr create")).toBe(0);
+    expect(h.group().pr?.number).toBe(1);
+    expect(h.gh.prs[0]!.draft).toBe(false);
+    expect(h.steps()).toContain("verifier:pr_open:found_existing");
+  });
+
+  it("does not push when the fork already has the commit, and does not mark a ready PR ready again", async () => {
+    const h = verifierHarness();
+    h.passing(1);
+    h.repo.remote = h.group().commit;
+    await h.verifier.run(FABRIC.repo);
+    expect(h.repo.pushes).toEqual([]);
+    expect(h.steps()).toContain("verifier:push:already_pushed");
+  });
+});
+
+describe("Verifier: failures go back to the Fixer", () => {
+  it("sends a diff violation to the worker in the same worktree, amends, replaces the pushed commit and passes on the retry", async () => {
+    const h = verifierHarness({ worker: () => done("Fixed it differently.\nRESULT: fixed — smaller change") });
+    h.repo.numstat = `30\t20\t${FILE}\n`; // over the 40-line cap
+    h.passing(1);
+    // After the retry the diff is small again.
+    const worker = h.deps.fixer.retry.bind(h.deps.fixer);
+    h.deps.fixer.retry = async (target, key) => {
+      h.repo.numstat = `1\t1\t${FILE}\n`;
+      return worker(target, key);
+    };
+    h.repo.remote = undefined;
+
+    expect(await h.verifier.run(FABRIC.repo)).toMatchObject({ prOpen: 1 });
+
+    expect(h.workerRuns).toHaveLength(1);
+    const run = h.workerRuns[0]!;
+    expect(run.prompt).toContain("changes 50 lines, over the cap of 40");
+    expect(run.prompt).toContain("retry 1 of 2");
+    expect(run.sessionId).toBe("nc-g1-primary");
+    expect(run.worktree).toBe(join(h.dir, "worktrees", "Atharva2026_fabric.js", "g1"));
+    const g = h.group();
+    expect(g.retries).toBe(1);
+    expect(g.retry).toBeUndefined();
+    expect(g.commit).not.toBe("0123456789abcdef0123456789abcdef01234567");
+    expect(g.answer).toMatchObject({ explanation: "smaller change" });
+    expect(h.commands().filter((c) => c.startsWith("commit --amend"))).toEqual(["commit --amend --no-edit --no-verify --no-gpg-sign"]);
+    // One push of the amended commit; the PR is opened once, with the label.
+    expect(h.repo.pushes).toHaveLength(1);
+    expect(h.gh.count("pr create")).toBe(1);
+    expect(h.steps()).toEqual(expect.arrayContaining(["verifier:diff_check:failed", "verifier:retry:requested", "fixer:retry_run:fixed", "fixer:committed:ok"]));
+  });
+
+  it("sends the failing tests (not in the baseline) and their output to the worker", async () => {
+    let tests = 0;
+    const script: CommandScript = ({ kind, baseline }) => {
+      if (kind !== "test") return undefined;
+      if (baseline) return bad(" FAIL  src/old.test.ts > already broken\n      Tests  1 failed | 11 passed (12)\n");
+      tests++;
+      return tests === 1 ? bad(" FAIL  src/old.test.ts > already broken\n FAIL  src/misc.test.ts > parses > handles radix\nAssertionError: expected 10 to be 16\n      Tests  2 failed | 10 passed (12)\n") : bad(" FAIL  src/old.test.ts > already broken\n      Tests  1 failed | 11 passed (12)\n");
+    };
+    const h = verifierHarness({ commands: script });
+    h.passing(1);
+    expect(await h.verifier.run(FABRIC.repo)).toMatchObject({ prOpen: 1 });
+    const prompt = h.workerRuns[0]!.prompt;
+    expect(prompt).toContain("src/misc.test.ts > parses > handles radix");
+    expect(prompt).toContain("AssertionError: expected 10 to be 16");
+    expect(prompt).not.toContain("- src/old.test.ts > already broken\n");
+    expect(h.group().retries).toBe(1);
+    // The PR body reports the baseline failure honestly.
+    expect(h.gh.prs[0]!.body).toContain("also present on the default branch");
+  });
+
+  it("gives up after two retries: gave_up with the full reason, PR closed with a comment, remote branch deleted, worktree removed", async () => {
+    const h = verifierHarness({ commands: ({ kind, baseline }) => (kind === "test" && !baseline ? bad(" FAIL  src/misc.test.ts > broke it\nAssertionError: nope\n") : undefined), worker: () => FIXED });
+    h.passing(1);
+    // The first check fails before any push, so give the PR a chance to exist: fail Sonar instead on later rounds.
+    expect(await h.verifier.run(FABRIC.repo)).toEqual({ processed: 1, prOpen: 0, gaveUp: 1, skipped: 0 });
+    const g = h.group();
+    expect(g.state).toBe("gave_up");
+    expect(g.retries).toBe(MAX_RETRIES);
+    expect(g.reason).toContain("src/misc.test.ts > broke it");
+    expect(g.reason).toContain("after 2 Fixer retries");
+    expect(h.workerRuns).toHaveLength(2);
+    expect(existsSync(join(h.dir, "worktrees", "Atharva2026_fabric.js", "g1"))).toBe(false);
+    expect(h.repo.pushes).toEqual([]); // nothing was pushed: the checks failed first
+    expect(h.gh.count("pr create")).toBe(0);
+  });
+
+  it("closes the draft PR with the reason and deletes the remote branch when Sonar keeps failing", async () => {
+    const h = verifierHarness({ worker: () => FIXED });
+    h.sonar.set(1, { gate: "ERROR", conditions: [{ metricKey: "new_coverage", status: "ERROR", actualValue: "40.0", errorThreshold: "80" }], open: [{ ...ISSUE }], newIssues: [{ key: "new-1", rule: "typescript:S1234", component: `${PROJECT}:${FILE}`, message: "A shiny new problem" }] });
+
+    expect(await h.verifier.run(FABRIC.repo)).toMatchObject({ gaveUp: 1 });
+
+    const g = h.group();
+    expect(g).toMatchObject({ state: "gave_up", retries: 2 });
+    expect(g.reason).toContain("still open in the PR analysis");
+    expect(g.reason).toContain("typescript:S1234");
+    expect(g.reason).toContain("A shiny new problem");
+    expect(g.reason).toContain("quality gate is ERROR");
+    expect(h.workerRuns[0]!.prompt).toContain("A shiny new problem");
+    const pr = h.gh.prs[0]!;
+    expect(pr).toMatchObject({ state: "CLOSED", draft: true });
+    expect(pr.comments).toHaveLength(1);
+    expect(pr.comments[0]).toContain("A shiny new problem");
+    expect(pr.comments[0]).toContain("2 Fixer retries");
+    expect(h.repo.remote).toBeUndefined();
+    expect(h.repo.deletes).toEqual([["push", "origin", "--delete", g.branch!]]);
+    expect(h.gh.count("pr create")).toBe(1); // the same PR through all three rounds
+    expect(h.repo.pushes).toHaveLength(3); // the first push, and one replacement per retry
+    expect(h.repo.pushes[1]![1]).toMatch(/^--force-with-lease=refs\/heads\//);
+    expect(h.gh.prs[0]!.draft).toBe(true);
+  });
+
+  it("gives up at once, with both reasons, when the Fixer cannot correct the problem", async () => {
+    const h = verifierHarness({ commands: ({ kind, baseline }) => (kind === "lint" && !baseline ? bad("src/util/misc.ts\n  2:3  error  Unexpected thing  no-thing\n") : undefined), worker: () => done("RESULT: could_not_fix — needs an API change") });
+    h.passing(1);
+    expect(await h.verifier.run(FABRIC.repo)).toMatchObject({ gaveUp: 1 });
+    const g = h.group();
+    expect(g.reason).toContain("no-thing");
+    expect(g.reason).toContain("could not fix on retry: needs an API change");
+    expect(g.retries).toBe(1);
+  });
+
+  it("gives up when the retry leaves a diff outside the caps", async () => {
+    const h = verifierHarness({ commands: ({ kind, baseline }) => (kind === "lint" && !baseline ? bad("src/util/misc.ts\n  2:3  error  Bad  rule-x\n") : undefined) });
+    h.repo.cachedNumstat = `30\t30\t${FILE}\n`;
+    expect(await h.verifier.run(FABRIC.repo)).toMatchObject({ gaveUp: 1 });
+    expect(h.group().reason).toContain("the retry left a diff outside the caps");
+    expect(h.commands()).toContain("reset --hard HEAD");
+  });
+
+  it("gives up when the worker fails on the retry", async () => {
+    const h = verifierHarness({ commands: ({ kind, baseline }) => (kind === "lint" && !baseline ? bad("src/util/misc.ts\n  2:3  error  Bad  rule-x\n") : undefined), worker: () => ({ status: "failed", exitCode: 1, stdout: "", stderr: "boom", answer: "", durationMs: 10 }) });
+    expect(await h.verifier.run(FABRIC.repo)).toMatchObject({ gaveUp: 1 });
+    expect(h.group().reason).toContain("worker failed: ");
+  });
+});
+
+describe("Verifier: tests and lint against the baseline", () => {
+  it("passes when every failing test also fails on the default branch", async () => {
+    const failing = " FAIL  src/old.test.ts > already broken\n      Tests  1 failed | 11 passed (12)\n";
+    const h = verifierHarness({ commands: ({ kind }) => (kind === "test" ? bad(failing) : undefined) });
+    h.passing(1);
+    expect(await h.verifier.run(FABRIC.repo)).toMatchObject({ prOpen: 1 });
+    expect(h.group().verify?.tests).toMatchObject({ ok: true, newProblems: [], baselineFailures: 1, failed: 1 });
+    expect(h.workerRuns).toHaveLength(0);
+  });
+
+  it("passes lint failures the default branch has too, fails new ones", async () => {
+    const lint = (extra: string) => `src/a.ts\n  1:1  error  Old problem  old-rule\n${extra}`;
+    const h = verifierHarness({ commands: ({ kind, baseline }) => (kind === "lint" ? bad(baseline ? lint("") : lint("  9:9  error  New problem  new-rule\n")) : undefined), worker: () => FIXED });
+    h.passing(1);
+    await h.verifier.run(FABRIC.repo);
+    expect(h.workerRuns[0]!.prompt).toContain("New problem");
+    expect(h.workerRuns[0]!.prompt).not.toContain("- src/a.ts # error Old problem");
+    const same = verifierHarness({ commands: ({ kind }) => (kind === "lint" ? bad("src/a.ts\n  1:1  error  Old problem  old-rule\n") : undefined) });
+    same.passing(1);
+    expect(await same.verifier.run(FABRIC.repo)).toMatchObject({ prOpen: 1 });
+  });
+
+  it("fails a command that times out with the fix", async () => {
+    const h = verifierHarness({ commands: ({ kind, baseline }) => (kind === "test" && !baseline ? bad("", { exitCode: 137, timedOut: true }) : undefined), worker: () => FIXED });
+    await h.verifier.run(FABRIC.repo);
+    expect(h.workerRuns[0]!.prompt).toContain("timed out after 20 minutes");
+    expect(h.group().state).toBe("gave_up");
+  });
+
+  it("treats an unidentifiable failure as the Fixer's when the default branch passes, and as inconclusive when it fails too", async () => {
+    const h = verifierHarness({ commands: ({ kind, baseline }) => (kind === "test" && !baseline ? bad("something exploded") : undefined), worker: () => FIXED });
+    await h.verifier.run(FABRIC.repo);
+    expect(h.group().reason).toContain("no failing test could be identified");
+    const inconclusive = verifierHarness({ commands: ({ kind }) => (kind === "test" ? bad("something exploded") : undefined) });
+    expect(await inconclusive.verifier.run(FABRIC.repo)).toMatchObject({ skipped: 1 });
+    expect(inconclusive.group().reason).toMatch(/^tests_inconclusive: /);
+    expect(inconclusive.workerRuns).toHaveLength(0);
+  });
+
+  it("fails lint without identifiable problems when the default branch lints clean", async () => {
+    const h = verifierHarness({ commands: ({ kind, baseline }) => (kind === "lint" && !baseline ? bad("exploded") : undefined), worker: () => FIXED });
+    await h.verifier.run(FABRIC.repo);
+    expect(h.workerRuns[0]!.prompt).toContain("The lint command `pnpm run lint` failed (exit 1)");
+  });
+});
+
+describe("Verifier: infrastructure is never the Fixer's fault", () => {
+  it("retries a failing install once, then continues", async () => {
+    let installs = 0;
+    const h = verifierHarness({ commands: ({ kind, baseline }) => (kind === "install" && !baseline && installs++ === 0 ? bad("ENOTFOUND registry") : undefined) });
+    h.passing(1);
+    expect(await h.verifier.run(FABRIC.repo)).toMatchObject({ prOpen: 1 });
+    expect(h.kinds("install").filter((c) => !c.baseline)).toHaveLength(2);
+  });
+
+  it("skips the group with the reason when the install fails twice, and never calls the worker", async () => {
+    const h = verifierHarness({ commands: ({ kind, baseline }) => (kind === "install" && !baseline ? bad("ERR_PNPM_FETCH_404 nope") : undefined) });
+    expect(await h.verifier.run(FABRIC.repo)).toEqual({ processed: 1, prOpen: 0, gaveUp: 0, skipped: 1 });
+    expect(h.group()).toMatchObject({ state: "skipped" });
+    expect(h.group().reason).toMatch(/^install_failed: .*failed twice: ERR_PNPM_FETCH_404/);
+    expect(h.workerRuns).toHaveLength(0);
+    expect(h.gh.calls).toEqual([]);
+    expect(existsSync(join(h.dir, "worktrees", "Atharva2026_fabric.js", "g1"))).toBe(false);
+  });
+
+  it("skips every group of the night when the default branch cannot be installed", async () => {
+    const h = verifierHarness({ moreGroups: 1, commands: ({ kind, baseline }) => (kind === "install" && baseline ? bad("no network") : undefined) });
+    expect(await h.verifier.run(FABRIC.repo)).toMatchObject({ processed: 2, skipped: 2 });
+    expect(h.group().reason).toMatch(/^baseline_unavailable: /);
+    expect(h.kinds("install").filter((c) => c.baseline)).toHaveLength(2); // two tries, once for the night
+  });
+
+  it("an install that times out counts as a failure of the install", async () => {
+    const h = verifierHarness({ commands: ({ kind }) => (kind === "install" ? bad("", { timedOut: true, exitCode: 137 }) : undefined) });
+    await h.verifier.run(FABRIC.repo);
+    expect(h.group().reason).toContain("timed out after 20 min");
+  });
+
+  it("skips with sonar_analysis_timeout after 20 minutes of polling and leaves the PR a draft", async () => {
+    const h = verifierHarness(); // no analysis ever appears
+    expect(await h.verifier.run(FABRIC.repo)).toMatchObject({ processed: 1, skipped: 1 });
+    expect(h.group()).toMatchObject({ state: "skipped" });
+    expect(h.group().reason).toMatch(/^sonar_analysis_timeout: /);
+    expect(h.gh.prs[0]).toMatchObject({ draft: true, state: "OPEN" });
+    expect(h.gh.count("pr close")).toBe(0);
+    expect(h.repo.deletes).toEqual([]);
+    expect(h.sleeps.reduce((a, b) => a + b, 0)).toBe(20 * MIN);
+    expect(h.sleeps.slice(0, SONAR_POLL_SECONDS.length)).toEqual(SONAR_POLL_SECONDS.map((s) => s * 1000));
+    expect(h.sleeps.at(-1)).toBeLessThanOrEqual(300_000);
+    expect(h.workerRuns).toHaveLength(0);
+  });
+
+  it("waits for the analysis of the pushed commit, not an older one", async () => {
+    const h = verifierHarness();
+    h.passing(1, "feedfacefeedfacefeedfacefeedfacefeedface"); // another commit
+    expect(await h.verifier.run(FABRIC.repo)).toMatchObject({ skipped: 1 });
+    expect(h.group().reason).toMatch(/^sonar_analysis_timeout/);
+  });
+
+  it("backs off 1, 5 and 15 minutes on network errors and retries without costing a retry", async () => {
+    const h = verifierHarness();
+    h.passing(1);
+    h.gh.failNext("pr create", "error connecting to api.github.com: Could not resolve host", 3);
+    expect(await h.verifier.run(FABRIC.repo)).toMatchObject({ prOpen: 1 });
+    expect(h.sleeps).toEqual([1 * MIN, 5 * MIN, 15 * MIN]);
+    expect(h.group().retries).toBeUndefined();
+    expect(h.gh.count("pr create")).toBe(4);
+    expect(h.gh.prs).toHaveLength(1);
+    expect(h.steps().filter((s) => s === "verifier:network_wait:waiting_for_network")).toHaveLength(3);
+  });
+
+  it("retries Sonar network errors and server errors the same way", async () => {
+    const h = verifierHarness();
+    h.passing(1);
+    h.sonar.failures = ["network", 503, 429];
+    expect(await h.verifier.run(FABRIC.repo)).toMatchObject({ prOpen: 1 });
+    expect(h.sleeps).toEqual([1 * MIN, 5 * MIN, 15 * MIN]);
+    expect(h.group().retries).toBeUndefined();
+  });
+
+  it("retries a push that hit a network error", async () => {
+    const h = verifierHarness();
+    h.passing(1);
+    const push = h.fake.git;
+    let failed = false;
+    h.deps.git = async (args, options) => {
+      if (args[0] === "push" && !failed) {
+        failed = true;
+        throw new (await import("../src/git/runner.js")).GitError(args, "fatal: unable to access 'https://github.com/': Could not resolve host: github.com", 128);
+      }
+      return push(args, options);
+    };
+    const again = new (await import("../src/agents/verifier.js")).Verifier(h.deps);
+    expect(await again.run(FABRIC.repo)).toMatchObject({ prOpen: 1 });
+    expect(h.sleeps).toEqual([1 * MIN]);
+    expect(h.repo.pushes).toHaveLength(1);
+  });
+
+  it("skips as network_unavailable when the waits run out", async () => {
+    const h = verifierHarness({ config: { networkMaxWaits: 2 } });
+    h.gh.failNext("pr create", "connection timed out", 99);
+    expect(await h.verifier.run(FABRIC.repo)).toMatchObject({ skipped: 1 });
+    expect(h.group().reason).toMatch(/^network_unavailable: gh pr create still failing after 2 waits/);
+    expect(h.sleeps).toEqual([1 * MIN, 5 * MIN]);
+  });
+
+  it("skips on a GitHub error that is not a network problem", async () => {
+    const h = verifierHarness();
+    h.gh.failNext("pr create", "GraphQL: Resource not accessible by personal access token");
+    expect(await h.verifier.run(FABRIC.repo)).toMatchObject({ skipped: 1 });
+    expect(h.group().reason).toMatch(/^github_error: gh pr create failed/);
+    expect(h.sleeps).toEqual([]);
+  });
+
+  it("skips and pushes nothing when origin is not the fork", async () => {
+    const h = verifierHarness();
+    h.repo.originUrl = "https://github.com/fabricjs/fabric.js.git";
+    expect(await h.verifier.run(FABRIC.repo)).toMatchObject({ skipped: 1 });
+    expect(h.group().reason).toMatch(/^origin_is_not_the_fork: /);
+    expect(h.repo.pushes).toEqual([]);
+    expect(h.gh.calls).toEqual([]);
+  });
+
+  it("skips when git has no identity to compare the commit's author with", async () => {
+    const h = verifierHarness();
+    h.repo.identity = ["", ""];
+    expect(await h.verifier.run(FABRIC.repo)).toMatchObject({ skipped: 1 });
+    expect(h.group().reason).toMatch(/^identity_missing: /);
+  });
+
+  it("skips when a program the commands need cannot be found", async () => {
+    const h = verifierHarness();
+    h.deps.commandPath = () => {
+      throw new Error('"pnpm" not found');
+    };
+    const again = new (await import("../src/agents/verifier.js")).Verifier(h.deps);
+    expect(await again.run(FABRIC.repo)).toMatchObject({ skipped: 1 });
+    expect(h.group().reason).toMatch(/^tool_missing: /);
+  });
+});
+
+describe("Verifier: disk and preflight", () => {
+  it("stops before the next group when the disk is nearly full", async () => {
+    let free = 10 * 1024 ** 3;
+    const h = verifierHarness({ moreGroups: 1, free: () => free });
+    h.passing(1);
+    h.passing(2);
+    const first = h.deps.commands;
+    h.deps.commands = async (request) => {
+      const result = await first(request);
+      if (request.command === TARGET.lint && !request.cwd.endsWith("_baseline")) free = 1 * 1024 ** 3;
+      return result;
+    };
+    const again = new (await import("../src/agents/verifier.js")).Verifier(h.deps);
+    const out = await again.run(FABRIC.repo);
+    expect(out).toMatchObject({ processed: 1, prOpen: 1, stopped: "disk_low" });
+    expect(h.ledger.list({ state: "verifying" }).map((g) => g.key)).toEqual(["g2"]);
+  });
+
+  it("stops in the middle of a group (before the install) and keeps its progress", async () => {
+    const h = verifierHarness({ free: () => 1 });
+    const out = await h.verifier.run(FABRIC.repo);
+    expect(out).toMatchObject({ processed: 0, stopped: "disk_low" });
+    expect(h.group().state).toBe("verifying");
+  });
+
+  it("preflight needs gh to be signed in, and waits out a network problem first", async () => {
+    const h = verifierHarness();
+    await h.verifier.preflight();
+    expect(h.gh.calls[0]).toEqual(["auth", "status"]);
+    const slow = verifierHarness();
+    slow.gh.failNext("auth status", "Could not resolve host", 1);
+    await slow.verifier.preflight();
+    expect(slow.sleeps).toEqual([1 * MIN]);
+    const signedOut = verifierHarness();
+    signedOut.gh.failNext("auth status", "You are not logged into any GitHub hosts");
+    await expect(signedOut.verifier.preflight()).rejects.toThrow(/verifier preflight failed: gh is not usable/);
+  });
+});
+
+describe("Verifier: answers", () => {
+  it("ignores a fixed answer text longer than the limit and an answer without text", async () => {
+    const h = verifierHarness({ groupExtra: {} });
+    h.ledger.update("g1", { answer: { result: "fixed", explanation: "x" } });
+    h.passing(1);
+    await h.verifier.run(FABRIC.repo);
+    expect(h.gh.prs[0]!.body).toContain("RESULT: fixed — x");
+    expect(h.gh.prs[0]!.body).not.toContain("<details>");
+    void done;
+    void ok;
+    void PASS_OUTPUT;
+  });
+});

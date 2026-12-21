@@ -16,13 +16,13 @@ export type CliOptions = {
   now?: () => Date;
   /** Same as `--dry-run`. */
   dryRun?: boolean;
-  /** Seams for the Fixer's git, worker and waiting; tests inject fakes. */
-  shift?: Partial<Pick<ShiftOptions, "git" | "worker" | "sleep">>;
+  /** Seams for git, the worker, gh, the commands, the disk and waiting; tests inject fakes. */
+  shift?: Partial<Pick<ShiftOptions, "git" | "worker" | "sleep" | "now" | "gh" | "commands" | "commandPath" | "freeBytes">>;
 };
 
 const USAGE =
-  "usage: night-crew shift [--date YYYY-MM-DD] [--target owner/name] [--dry-run] [--retry-gave-up]\n" +
-  "       night-crew fix-one --target owner/name [--limit N] [--dry-run] [--retry-gave-up]";
+  "usage: night-crew shift [--date YYYY-MM-DD] [--target owner/name] [--dry-run] [--no-verify] [--retry-gave-up]\n" +
+  "       night-crew fix-one --target owner/name [--limit N] [--dry-run] [--no-verify] [--retry-gave-up]";
 
 export type CliArgs = {
   command: string | undefined;
@@ -32,6 +32,8 @@ export type CliArgs = {
   limit?: number | undefined;
   /** Present (true) with `--retry-gave-up`. */
   retryGaveUp?: boolean;
+  /** Present (true) with `--no-verify`: the Verifier does not run, fixed groups stay in `verifying`. */
+  noVerify?: boolean;
 };
 
 export function parseArgs(argv: string[]): CliArgs {
@@ -41,6 +43,7 @@ export function parseArgs(argv: string[]): CliArgs {
   let dryRun = false;
   let limit: number | undefined;
   let retryGaveUp = false;
+  let noVerify = false;
   for (let i = 0; i < rest.length; i++) {
     const flag = rest[i];
     const value = rest[i + 1];
@@ -48,6 +51,8 @@ export function parseArgs(argv: string[]): CliArgs {
       dryRun = true;
     } else if (flag === "--retry-gave-up") {
       retryGaveUp = true;
+    } else if (flag === "--no-verify") {
+      noVerify = true;
     } else if ((flag === "--date" || flag === "--target" || flag === "--limit") && value !== undefined && !value.startsWith("--")) {
       if (flag === "--date") date = value;
       else if (flag === "--target") target = value;
@@ -61,7 +66,7 @@ export function parseArgs(argv: string[]): CliArgs {
     }
   }
   if (date !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error(`--date must be YYYY-MM-DD (got ${date})`);
-  return { command, date, target, dryRun, ...(limit === undefined ? {} : { limit }), ...(retryGaveUp ? { retryGaveUp } : {}) };
+  return { command, date, target, dryRun, ...(limit === undefined ? {} : { limit }), ...(retryGaveUp ? { retryGaveUp } : {}), ...(noVerify ? { noVerify } : {}) };
 }
 
 /**
@@ -111,6 +116,7 @@ export async function runCli(argv: string[], options: CliOptions = {}): Promise<
       ...(options.fetch ? { fetch: options.fetch } : {}),
       dryRun: args.dryRun || options.dryRun === true,
       ...(args.retryGaveUp ? { retryGaveUp: true } : {}),
+      ...(args.noVerify ? { noVerify: true } : {}),
       ...(fixOne ? { maxPasses: 1, fixLimit: args.limit ?? 1 } : {}),
       ...options.shift,
     });
@@ -123,5 +129,7 @@ export async function runCli(argv: string[], options: CliOptions = {}): Promise<
 }
 
 export function formatSummary(summary: ShiftSummary): string {
-  return summary.outcomes.map((o) => `${o.target}: ${o.outcome} after ${o.passes} pass(es)${o.retried ? " (retry)" : ""}`).join("\n");
+  const lines = summary.outcomes.map((o) => `${o.target}: ${o.outcome} after ${o.passes} pass(es)${o.retried ? " (retry)" : ""}`);
+  if (summary.stopped !== undefined) lines.push(`stopped cleanly: the disk is nearly full; see ${summary.stopped.report}`);
+  return lines.join("\n");
 }

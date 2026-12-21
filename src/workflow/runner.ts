@@ -24,6 +24,8 @@ export type PassResult = {
   processed: number;
   /** Groups still queued for the target after the pass. */
   queued: number;
+  /** Set when the pass ended early because the disk is nearly full. */
+  stopped?: "disk_low";
 };
 
 export type RunnerOptions = Omit<WorkflowDeps, "ctx"> & {
@@ -64,7 +66,7 @@ export class NightShiftRunner {
     const [latest] = await this.store.listByThread(threadId, { limit: 1 });
     if (latest?.status === "succeeded") {
       logger.log({ agent: "shift", target: target.repo, step: `pass_${pass}`, outcome: "reused", detail: `finished run ${latest.id} found in the store` });
-      return { status: "succeeded", reused: true, processed: processedOf(latest.run.output), queued: queued() };
+      return { status: "succeeded", reused: true, processed: processedOf(latest.run.output), queued: queued(), ...stoppedOf(latest.run.output) };
     }
 
     const app = createOmega({
@@ -88,7 +90,7 @@ export class NightShiftRunner {
       const durationMs = Math.round(performance.now() - started);
       if (run.status === "succeeded") {
         logger.log({ agent: "shift", target: target.repo, step: `pass_${pass}`, outcome: "ok", durationMs, detail: `run ${run.id}` });
-        return { status: "succeeded", reused: false, processed: processedOf(run.output), queued: queued() };
+        return { status: "succeeded", reused: false, processed: processedOf(run.output), queued: queued(), ...stoppedOf(run.output) };
       }
       const failed = run.steps.find((s) => s.status === "failed");
       const error = failed?.error ?? (failed?.toolResult && !failed.toolResult.ok ? String(failed.toolResult.error ?? "tool failed") : `run ended ${run.status}`);
@@ -107,4 +109,9 @@ function processedOf(output: unknown): number {
   return typeof value === "object" && value !== null && !Array.isArray(value) && typeof (value as Partial<FixerOutput>).processed === "number"
     ? (value as FixerOutput).processed
     : 0;
+}
+
+function stoppedOf(output: unknown): { stopped?: "disk_low" } {
+  const value = output as { stopped?: unknown } | null | undefined;
+  return typeof value === "object" && value !== null && value.stopped === "disk_low" ? { stopped: "disk_low" } : {};
 }

@@ -1,5 +1,6 @@
 import { join } from "node:path";
 import { Fixer, type FixerService } from "./agents/fixer.js";
+import { Verifier, type VerifierService } from "./agents/verifier.js";
 import type { Config } from "./config/env.js";
 import type { Rules } from "./config/rules.js";
 import { targetSlug, type Target } from "./config/targets.js";
@@ -7,10 +8,15 @@ import type { RunLogger } from "./log/run-logger.js";
 import { CheckoutManager } from "./git/checkouts.js";
 import { createGitRunner, type GitRunner } from "./git/runner.js";
 import { WorktreeManager } from "./git/worktrees.js";
+import { createGhRunner, type GhRunner } from "./github/gh.js";
 import { SonarClient, type FetchLike } from "./sonar/client.js";
+import { SonarPrClient } from "./sonar/pr.js";
+import { DiskGuard } from "./state/disk.js";
 import { HealthTracker, type FailureKind } from "./state/health.js";
 import { FileGroupLedger } from "./state/ledger.js";
 import { createSupervisedRunner, resolveWorkers, type WorkerRunner } from "./worker/profile.js";
+import { BaselineStore } from "./verify/baseline.js";
+import { createCommandRunner, type CommandRunner } from "./verify/commands.js";
 import { WorkerStateStore } from "./worker/state.js";
 import { NightShiftRunner, type PassResult } from "./workflow/runner.js";
 
@@ -36,15 +42,27 @@ export type ShiftOptions = {
   retryGaveUp?: boolean;
   /** Runs one worker attempt. Defaults to the supervised Tirion (or Claude Code) worker; tests inject a fake. */
   worker?: WorkerRunner;
+  /** Skip the Verifier: groups the Fixer commits stay in `verifying`. */
+  noVerify?: boolean;
+  /** Runs `gh`. Defaults to the real one at an absolute path; tests inject a fake. */
+  gh?: GhRunner;
+  /** Runs install, test and lint commands. Defaults to `/bin/sh -c`; tests inject a fake. */
+  commands?: CommandRunner;
+  /** PATH of a target's install, test and lint commands. Tests inject one. */
+  commandPath?: (commands: string[]) => string;
+  /** Free bytes under a path. Tests inject a fake. */
+  freeBytes?: (path: string) => number;
   /** Waits for backoff; tests inject one that does not sleep. */
   sleep?: (ms: number) => Promise<void>;
   now?: () => number;
 };
 
-export type TargetOutcome = "drained" | "no_progress" | "unhealthy" | "pass_limit";
+export type TargetOutcome = "drained" | "no_progress" | "unhealthy" | "pass_limit" | "disk_low";
 
 export type ShiftSummary = {
   outcomes: { target: string; outcome: TargetOutcome; passes: number; retried: boolean }[];
+  /** Set when the shift stopped cleanly because the disk is nearly full; `report` is the file that explains it. */
+  stopped?: { reason: "disk_low"; report: string };
 };
 
 function failureKind(pass: PassResult): FailureKind {
@@ -68,9 +86,19 @@ export async function runShift(options: ShiftOptions): Promise<ShiftSummary> {
     worktreesDir: config.worktreesDir,
     checkouts: new CheckoutManager({ git, logger, workdirDir: config.workdirDir }),
   });
+  const disk = new DiskGuard({
+    logger,
+    minFreeBytes: config.minFreeDiskBytes,
+    workdirDir: config.workdirDir,
+    worktreesDir: config.worktreesDir,
+    storeDir: config.storeDir,
+    storeMaxBytes: config.storeMaxBytes,
+    ...(options.freeBytes ? { free: options.freeBytes } : {}),
+  });
   const fixer = options.dryRun
     ? undefined
     : new Fixer({
+        disk,
         logger,
         ledger,
         worktrees,
@@ -85,8 +113,32 @@ export async function runShift(options: ShiftOptions): Promise<ShiftSummary> {
         ...(options.sleep ? { sleep: options.sleep } : {}),
         ...(options.now ? { now: options.now } : {}),
       });
-  // Before any target or ledger state is touched: does a worker answer at all? Throws when none does.
+  const fetchSonar = new SonarPrClient({ baseUrl: config.sonarBaseUrl, organization: config.sonarOrg, token: config.sonarToken, fetch: fetchFn });
+  const verifier =
+    fixer && !options.noVerify
+      ? new Verifier({
+          logger,
+          ledger,
+          worktrees,
+          git,
+          gh: options.gh ?? createGhRunner(config.ghBin),
+          sonar: fetchSonar,
+          commands: options.commands ?? createCommandRunner(),
+          fixer,
+          baselines: new BaselineStore(join(config.stateDir, "baseline.json")),
+          rules,
+          targets: options.knownTargets ?? targets,
+          config,
+          date,
+          disk,
+          ...(options.commandPath ? { commandPath: options.commandPath } : {}),
+          ...(options.sleep ? { sleep: options.sleep } : {}),
+          ...(options.now ? { now: options.now } : {}),
+        })
+      : undefined;
+  // Before any target or ledger state is touched: does a worker answer at all, and is gh signed in? Throws when not.
   if (fixer) await fixer.preflight();
+  if (verifier) await verifier.preflight();
   try {
     const removed = await worktrees.cleanupOrphans(ledger, options.knownTargets ?? targets);
     logger.log({ agent: "shift", target: "-", step: "worktree_cleanup", outcome: "ok", detail: `${removed.length} orphaned worktree(s) removed` });
@@ -101,14 +153,33 @@ export async function runShift(options: ShiftOptions): Promise<ShiftSummary> {
       logger.log({ agent: "shift", target: "-", step: "retry_gave_up", outcome: "requeued", detail: `${keys.length} group(s) that gave up on a worker failure are queued again` });
     }
   }
+  const outcomes: ShiftSummary["outcomes"] = [];
+  const stopForDisk = (step: string): ShiftSummary => {
+    const open = [...ledger.list({ state: "fixing" }), ...ledger.list({ state: "verifying" })];
+    const report = disk.writeReport(config.runsDir, date.slice(0, 10), step, open);
+    logger.log({ agent: "shift", target: "-", step: "disk_stop", outcome: "stopped", detail: `low disk space; report at ${report}` });
+    return { outcomes, stopped: { reason: "disk_low", report } };
+  };
+  if (!options.dryRun && (await disk.low("the shift starts"))) return stopForDisk("the shift starts");
   const health = new HealthTracker(join(config.stateDir, `health-${date}.json`));
   const client = new SonarClient({ baseUrl: config.sonarBaseUrl, organization: config.sonarOrg, token: config.sonarToken, fetch: fetchFn });
   const ctx = { target: "-" };
   const limit = options.fixLimit;
   const limited: FixerService | undefined = fixer && limit !== undefined ? { run: (target, n = Infinity) => fixer.run(target, Math.min(n, limit)) } : fixer;
-  const runner = new NightShiftRunner({ stateDir: config.stateDir, logger, ledger, ctx, source: client, rules, fetch: fetchFn, ...(limited ? { fixer: limited } : {}) });
+  const limitedVerifier: VerifierService | undefined = verifier && limit !== undefined ? { run: (target, n = Infinity) => verifier.run(target, Math.min(n, limit)) } : verifier;
+  const runner = new NightShiftRunner({
+    stateDir: config.stateDir,
+    logger,
+    ledger,
+    ctx,
+    source: client,
+    rules,
+    fetch: fetchFn,
+    ...(limited ? { fixer: limited } : {}),
+    ...(limitedVerifier ? { verifier: limitedVerifier } : {}),
+  });
   const maxPasses = options.maxPasses ?? 20;
-  const outcomes: ShiftSummary["outcomes"] = [];
+  let diskStopStep: string | undefined;
 
   const visit = async (target: Target, retried: boolean) => {
     const slug = targetSlug(target);
@@ -128,6 +199,11 @@ export async function runShift(options: ShiftOptions): Promise<ShiftSummary> {
         continue;
       }
       health.recordSuccess(slug);
+      if (pass.stopped !== undefined) {
+        outcome = "disk_low";
+        diskStopStep = `the pass of ${target.repo} could continue`;
+        break;
+      }
       if (pass.queued === 0) outcome = "drained";
       else if (pass.processed === 0) outcome = "no_progress";
       else continue;
@@ -145,12 +221,14 @@ export async function runShift(options: ShiftOptions): Promise<ShiftSummary> {
       continue;
     }
     await visit(target, false);
+    if (diskStopStep !== undefined) return stopForDisk(diskStopStep);
   }
   for (const target of ordered) {
     const slug = targetSlug(target);
     if (!health.canRetry(slug)) continue;
     health.startRetry(slug);
     await visit(target, true);
+    if (diskStopStep !== undefined) return stopForDisk(diskStopStep);
   }
   return { outcomes };
 }
