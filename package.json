@@ -9,7 +9,7 @@
     "node": ">=22.18.0"
   },
   "bin": {
-    "night-crew": "dist/cli.js"
+    "night-crew": "dist/main.js"
   },
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
@@ -17,7 +17,7 @@
     "lint": "eslint .",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
-    "shift": "tsx src/cli.ts shift"
+    "shift": "tsx src/main.ts shift"
   },
   "dependencies": {
     "@future-agi/omega-core": "1.8.3",

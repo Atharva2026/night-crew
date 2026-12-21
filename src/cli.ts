@@ -1,0 +1,84 @@
+import { join } from "node:path";
+import { loadConfig, readEnvFile, type EnvMap } from "./config/env.js";
+import { loadRules } from "./config/rules.js";
+import { loadTargets } from "./config/targets.js";
+import { RunLogger } from "./log/run-logger.js";
+import { runShift, type ShiftSummary } from "./shift.js";
+import type { FetchLike } from "./sonar/client.js";
+
+export type CliIo = { out: (line: string) => void; err: (line: string) => void };
+
+export type CliOptions = { env?: EnvMap; cwd?: string; io?: CliIo; fetch?: FetchLike; now?: () => Date };
+
+const USAGE = "usage: night-crew shift [--date YYYY-MM-DD] [--target owner/name]";
+
+export function parseArgs(argv: string[]): { command: string | undefined; date: string | undefined; target: string | undefined } {
+  const [command, ...rest] = argv;
+  let date: string | undefined;
+  let target: string | undefined;
+  for (let i = 0; i < rest.length; i++) {
+    const flag = rest[i];
+    const value = rest[i + 1];
+    if ((flag === "--date" || flag === "--target") && value !== undefined && !value.startsWith("--")) {
+      if (flag === "--date") date = value;
+      else target = value;
+      i++;
+    } else {
+      throw new Error(`unknown or incomplete argument: ${flag}`);
+    }
+  }
+  if (date !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error(`--date must be YYYY-MM-DD (got ${date})`);
+  return { command, date, target };
+}
+
+/**
+ * Omega encrypts its run store and tool journal with a key kept under OMEGA_HOME (default ~/.omega).
+ * Unless the caller chose a key or a home, keep it in the project's gitignored .omega/ so an
+ * unattended shift needs nothing outside the checkout.
+ */
+export function ensureOmegaHome(env: EnvMap, cwd: string): void {
+  for (const name of ["OMEGA_HOME", "OMEGA_STORE_KEY"]) {
+    const value = env[name]?.trim();
+    if (value && !process.env[name]) process.env[name] = value;
+  }
+  if (!process.env.OMEGA_HOME && !process.env.OMEGA_STORE_KEY) process.env.OMEGA_HOME = join(cwd, ".omega");
+}
+
+/** Runs the CLI and returns the process exit code. */
+export async function runCli(argv: string[], options: CliOptions = {}): Promise<number> {
+  const io: CliIo = options.io ?? { out: (l) => console.log(l), err: (l) => console.error(l) };
+  const cwd = options.cwd ?? process.cwd();
+  try {
+    const args = parseArgs(argv);
+    if (args.command !== "shift") {
+      io.err(USAGE);
+      return 2;
+    }
+    const env = options.env ?? { ...readEnvFile(join(cwd, ".env")), ...process.env };
+    const config = loadConfig(env, cwd);
+    ensureOmegaHome(env, cwd);
+    const { targets, organization } = loadTargets(config.targetsFile);
+    const selected = args.target === undefined ? targets : targets.filter((t) => t.repo === args.target);
+    if (selected.length === 0) throw new Error(`no target named ${args.target} in ${config.targetsFile}`);
+    const now = options.now ?? (() => new Date());
+    const logger = new RunLogger(config.runsDir, now);
+    const date = args.date ?? now().toISOString().slice(0, 10);
+    const summary = await runShift({
+      config: { ...config, sonarOrg: env.SONAR_ORG ? config.sonarOrg : organization },
+      targets: selected,
+      rules: loadRules(config.rulesFile),
+      logger,
+      date,
+      ...(options.fetch ? { fetch: options.fetch } : {}),
+    });
+    io.out(formatSummary(summary));
+    return 0;
+  } catch (error) {
+    io.err(error instanceof Error ? error.message : String(error));
+    return 1;
+  }
+}
+
+export function formatSummary(summary: ShiftSummary): string {
+  return summary.outcomes.map((o) => `${o.target}: ${o.outcome} after ${o.passes} pass(es)${o.retried ? " (retry)" : ""}`).join("\n");
+}

@@ -1,7 +1,12 @@
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { defineConfig } from "vitest/config";
 
 export default defineConfig({
   test: {
+    // Omega encrypts its stores with a key under OMEGA_HOME; keep tests out of ~/.omega.
+    env: { OMEGA_HOME: mkdtempSync(join(tmpdir(), "night-crew-omega-home-")) },
     include: ["test/**/*.test.ts"],
     testTimeout: 30_000,
     coverage: {

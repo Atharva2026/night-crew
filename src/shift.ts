@@ -1,0 +1,93 @@
+import { join } from "node:path";
+import type { Config } from "./config/env.js";
+import type { Rules } from "./config/rules.js";
+import { targetSlug, type Target } from "./config/targets.js";
+import type { RunLogger } from "./log/run-logger.js";
+import { SonarClient, type FetchLike } from "./sonar/client.js";
+import { HealthTracker, type FailureKind } from "./state/health.js";
+import { FileGroupLedger } from "./state/ledger.js";
+import { NightShiftRunner, type PassResult } from "./workflow/runner.js";
+
+export type ShiftOptions = {
+  config: Config;
+  targets: Target[];
+  rules: Rules;
+  logger: RunLogger;
+  /** Shift date, YYYY-MM-DD. Names the checkpoint threads and the health file. */
+  date: string;
+  fetch?: FetchLike;
+  /** Upper bound on passes per target per shift. */
+  maxPasses?: number;
+};
+
+export type TargetOutcome = "drained" | "no_progress" | "unhealthy" | "pass_limit";
+
+export type ShiftSummary = {
+  outcomes: { target: string; outcome: TargetOutcome; passes: number; retried: boolean }[];
+};
+
+function failureKind(pass: PassResult): FailureKind {
+  return pass.failedStep === "scout" ? "sonar_api" : "workflow";
+}
+
+/**
+ * The nightly loop. Targets run in priority order. A target is done when its safe queue is empty or
+ * a pass makes no progress (the phase 0 stub always makes none). Two consecutive failures mark it
+ * unhealthy; it is skipped and retried once after the other targets.
+ */
+export async function runShift(options: ShiftOptions): Promise<ShiftSummary> {
+  const { config, targets, rules, logger, date } = options;
+  const fetchFn: FetchLike = options.fetch ?? ((url, init) => fetch(url, init));
+  const ledger = new FileGroupLedger(join(config.stateDir, "groups.json"));
+  if (ledger.recovered) logger.log({ agent: "shift", target: "-", step: "load_ledger", outcome: "recovered", detail: "corrupt groups.json moved aside" });
+  const health = new HealthTracker(join(config.stateDir, `health-${date}.json`));
+  const client = new SonarClient({ baseUrl: config.sonarBaseUrl, organization: config.sonarOrg, token: config.sonarToken, fetch: fetchFn });
+  const ctx = { target: "-" };
+  const runner = new NightShiftRunner({ stateDir: config.stateDir, logger, ledger, ctx, source: client, rules, fetch: fetchFn });
+  const maxPasses = options.maxPasses ?? 20;
+  const outcomes: ShiftSummary["outcomes"] = [];
+
+  const visit = async (target: Target, retried: boolean) => {
+    const slug = targetSlug(target);
+    let passes = 0;
+    let outcome: TargetOutcome = "pass_limit";
+    logger.log({ agent: "shift", target: target.repo, step: "target_start", outcome: retried ? "retry" : "start" });
+    while (passes < maxPasses) {
+      const pass = await runner.runPass(target, date, passes + 1 + (retried ? 100 : 0));
+      passes++;
+      if (pass.status === "failed") {
+        const unhealthy = health.recordFailure(slug, failureKind(pass));
+        if (unhealthy) {
+          outcome = "unhealthy";
+          break;
+        }
+        passes--;
+        continue;
+      }
+      health.recordSuccess(slug);
+      if (pass.queued === 0) outcome = "drained";
+      else if (pass.processed === 0) outcome = "no_progress";
+      else continue;
+      break;
+    }
+    logger.log({ agent: "shift", target: target.repo, step: "target_end", outcome, detail: `${passes} pass(es)` });
+    outcomes.push({ target: target.repo, outcome, passes, retried });
+    return outcome;
+  };
+
+  const ordered = [...targets].sort((a, b) => a.priority - b.priority);
+  for (const target of ordered) {
+    if (health.isUnhealthy(targetSlug(target))) {
+      logger.log({ agent: "shift", target: target.repo, step: "target_start", outcome: "skipped_unhealthy" });
+      continue;
+    }
+    await visit(target, false);
+  }
+  for (const target of ordered) {
+    const slug = targetSlug(target);
+    if (!health.canRetry(slug)) continue;
+    health.startRetry(slug);
+    await visit(target, true);
+  }
+  return { outcomes };
+}
