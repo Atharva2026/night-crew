@@ -1,15 +1,61 @@
 import type { WorkerAnswer } from "../state/ledger.js";
 
-/** The last `RESULT: fixed | could_not_fix — <reason>` line of an answer. Any dash style is accepted. */
-const RESULT_LINE = /^[\s>*_`-]*RESULT:\s*(fixed|could_not_fix)\b[\s*_`]*(?:[—–:-]+\s*(.*?))?[\s*_`]*$/gim;
+/**
+ * The start of a `RESULT: fixed | could_not_fix` line: markdown decoration, the keyword and the verdict.
+ * The rest of the line (an optional dash and reason) is read by `readReason`, because one regular
+ * expression for both would backtrack super-linearly on long runs of whitespace and decoration.
+ */
+const RESULT_HEAD = /^(?:[^\S\r\n\u2028\u2029]|[>*_`-])*RESULT:\s*(fixed|could_not_fix)\b/gim;
 
+const DECORATION = new Set(["*", "_", "`"]);
+const SEPARATORS = new Set(["—", "–", ":", "-"]);
+const LINE_BREAKS = new Set(["\n", "\r", "\u2028", "\u2029"]);
+const WHITESPACE = /\s/;
+
+const isFiller = (char: string): boolean => DECORATION.has(char) || WHITESPACE.test(char);
+
+/**
+ * What follows the verdict: filler (whitespace, `*`, `_`, backtick), then optionally dashes or colons and the
+ * reason up to the end of the line, without its trailing filler. Returns undefined when the line carries
+ * anything else (the line is not a RESULT line), and an empty reason when there is none. `end` is where
+ * the line ends, so the next search starts after it.
+ */
+function readReason(text: string, from: number): { reason: string; end: number } | undefined {
+  let i = from;
+  while (i < text.length && isFiller(text[i]!)) i++;
+  if (i < text.length && SEPARATORS.has(text[i]!)) {
+    while (i < text.length && SEPARATORS.has(text[i]!)) i++;
+    while (i < text.length && WHITESPACE.test(text[i]!)) i++;
+    let lineEnd = i;
+    while (lineEnd < text.length && !LINE_BREAKS.has(text[lineEnd]!)) lineEnd++;
+    let reasonEnd = lineEnd;
+    while (reasonEnd > i && isFiller(text[reasonEnd - 1]!)) reasonEnd--;
+    return { reason: text.slice(i, reasonEnd), end: lineEnd };
+  }
+  // No reason: the verdict may only be followed by filler up to the end of its line.
+  let j = from;
+  while (j < text.length && !LINE_BREAKS.has(text[j]!)) {
+    if (!isFiller(text[j]!)) return undefined;
+    j++;
+  }
+  return { reason: "", end: j };
+}
+
+/** The last `RESULT: fixed | could_not_fix — <reason>` line of an answer. Any dash style is accepted. */
 export function parseResult(answer: string): WorkerAnswer {
-  let last: RegExpExecArray | undefined;
-  for (const match of answer.matchAll(RESULT_LINE)) last = match;
+  let last: { result: "fixed" | "could_not_fix"; explanation: string } | undefined;
+  let consumed = 0;
+  for (const match of answer.matchAll(RESULT_HEAD)) {
+    if (match.index < consumed) continue;
+    const read = readReason(answer, match.index + match[0].length);
+    if (read === undefined) continue;
+    last = { result: match[1]!.toLowerCase() as "fixed" | "could_not_fix", explanation: read.reason.trim() };
+    consumed = read.end;
+  }
   if (last === undefined) {
     return { result: "unknown", explanation: answer.trim().replaceAll(/\s+/g, " ").slice(0, 300) };
   }
-  return { result: last[1]!.toLowerCase() as "fixed" | "could_not_fix", explanation: (last[2] ?? "").trim() };
+  return last;
 }
 
 export type TirionUsage = { tokensIn?: number; tokensOut?: number; cost?: number };
@@ -31,9 +77,9 @@ export function parseTirionUsage(stderr: string): TirionUsage {
   let line: string | undefined;
   for (const match of stderr.matchAll(COMPLETED_LINE)) line = match[1];
   if (line === undefined) return {};
-  const tokensIn = toNumber(/\bin(?:put)?[=:]\s*([\d,]+)/i.exec(line)?.[1]) ?? toNumber(/([\d,]+)\s*(?:input|in)\b/i.exec(line)?.[1]);
-  const tokensOut = toNumber(/\bout(?:put)?[=:]\s*([\d,]+)/i.exec(line)?.[1]) ?? toNumber(/([\d,]+)\s*(?:output|out)\b/i.exec(line)?.[1]);
-  const cost = toNumber(/\$\s*([\d,.]+)/.exec(line)?.[1]) ?? toNumber(/\bcost[=:\s]+\$?\s*([\d,.]+)/i.exec(line)?.[1]);
+  const tokensIn = toNumber(/\bin(?:put)?[=:]\s*([\d,]+)/i.exec(line)?.[1]) ?? toNumber(/(?<![\d,])([\d,]+)\s*(?:input|in)\b/i.exec(line)?.[1]);
+  const tokensOut = toNumber(/\bout(?:put)?[=:]\s*([\d,]+)/i.exec(line)?.[1]) ?? toNumber(/(?<![\d,])([\d,]+)\s*(?:output|out)\b/i.exec(line)?.[1]);
+  const cost = toNumber(/\$\s*([\d,.]+)/.exec(line)?.[1]) ?? toNumber(/\bcost[=:\s]+(?:\$\s*)?([\d,.]+)/i.exec(line)?.[1]);
   return {
     ...(tokensIn === undefined ? {} : { tokensIn }),
     ...(tokensOut === undefined ? {} : { tokensOut }),

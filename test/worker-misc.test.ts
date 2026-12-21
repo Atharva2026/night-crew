@@ -20,6 +20,42 @@ describe("parseResult", () => {
     expect(parseResult(answer)).toEqual({ result, explanation });
   });
 
+  it.each([
+    ["> *RESULT: fixed* — bold and quoted *", "fixed", "bold and quoted"],
+    ["  - `RESULT: could_not_fix` : `code` style  ", "could_not_fix", "`code` style"],
+    ["RESULT: fixed — \u2014 double dash", "fixed", "— double dash"],
+    ["RESULT: fixed \t * _ \n\nthanks", "fixed", ""],
+    ["RESULT: fixed\n- reason on the next line", "fixed", "reason on the next line"],
+    ["RESULT: fixed —\n   split reason", "fixed", "split reason"],
+    ["RESULT: fixed — a\r\nnext line", "fixed", "a"],
+    ["RESULT:\n fixed", "fixed", ""],
+  ])("reads the decorated or split form %j", (answer, result, explanation) => {
+    expect(parseResult(answer)).toEqual({ result, explanation });
+  });
+
+  it.each([
+    "RESULT: fixed because it works",
+    "RESULT: fixedly done",
+    "RESULT: unfixed",
+    "see RESULT: fixed — mid line",
+    "RESULT: fixed also\nmore",
+  ])("rejects %j", (answer) => {
+    expect(parseResult(answer).result).toBe("unknown");
+  });
+
+  it("skips a RESULT line that is the reason of an earlier one", () => {
+    expect(parseResult("RESULT: fixed —\nRESULT: could_not_fix — nested")).toEqual({ result: "fixed", explanation: "RESULT: could_not_fix — nested" });
+  });
+
+  it("stays fast on long runs of whitespace and decoration", () => {
+    const started = performance.now();
+    for (const filler of [" ", "*", " *", "\n"]) {
+      parseResult(`RESULT: fixed${filler.repeat(50_000)}x`);
+      parseResult(`${filler.repeat(50_000)}RESULT: fixed — ${filler.repeat(50_000)}`);
+    }
+    expect(performance.now() - started).toBeLessThan(2_000);
+  });
+
   it("does not take the template line for an answer, and keeps the start of an answer without a RESULT", () => {
     const parsed = parseResult("I think so.\nRESULT: fixed | could_not_fix — <reason>");
     expect(parsed.result).toBe("unknown");
@@ -38,6 +74,15 @@ describe("parseTirionUsage", () => {
     expect(parseTirionUsage("tirion: completed input=10 output=20 cost=0.5")).toEqual({ tokensIn: 10, tokensOut: 20, cost: 0.5 });
     expect(parseTirionUsage("tirion: completed in 3s")).toEqual({});
     expect(parseTirionUsage("tirion: completed 7 in")).toEqual({ tokensIn: 7 });
+  });
+
+  it("reads dollar amounts, cost keys and long digit runs", () => {
+    expect(parseTirionUsage("tirion: completed cost: $ 0.25")).toEqual({ cost: 0.25 });
+    expect(parseTirionUsage("tirion: completed cost $0.75")).toEqual({ cost: 0.75 });
+    expect(parseTirionUsage("tirion: completed cost=3")).toEqual({ cost: 3 });
+    expect(parseTirionUsage("tirion: completed 1,234,567  output")).toEqual({ tokensOut: 1234567 });
+    expect(parseTirionUsage(`tirion: completed ${"9".repeat(30_000)}x`)).toEqual({});
+    expect(parseTirionUsage(`tirion: completed cost${" ".repeat(30_000)}x`)).toEqual({});
   });
 
   it("is empty without the line", () => {

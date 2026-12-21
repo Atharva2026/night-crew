@@ -28,8 +28,8 @@ function slugify(text: string, max: number): string {
   const slug = text
     .toLowerCase()
     .replaceAll(/[^a-z0-9]+/g, "-")
-    .replaceAll(/^-+|-+$/g, "");
-  return slug.slice(0, max).replaceAll(/-+$/g, "") || "x";
+    .replaceAll(/^-|-$/g, ""); // runs of non-alphanumerics became one dash, so at most one dash can lead or trail
+  return slug.slice(0, max).replace(/-$/, "") || "x";
 }
 
 /** `typescript:S7773` becomes `s7773`. */

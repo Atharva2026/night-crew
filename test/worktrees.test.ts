@@ -23,6 +23,12 @@ describe("branch and path names", () => {
     expect(branchName({ key: "k", rule: "x", files: ["///"] })).toBe("night-crew/x/x-k");
   });
 
+  it("trims a dash left at either end, including one exposed by the length cap", () => {
+    expect(ruleShort("js:--S9--")).toBe("s9");
+    expect(branchName({ key: "k", rule: "x", files: [`${"a".repeat(39)}/b`] })).toBe(`night-crew/x/${"a".repeat(39)}-k`);
+    expect(branchName({ key: "-k-", rule: "x", files: ["-a-"] })).toBe("night-crew/x/a-k");
+  });
+
   it("puts worktrees at <worktreesDir>/<target slug>/<key>", () => {
     expect(worktreePath("/wt", FABRIC, KEY)).toBe(`/wt/Atharva2026_fabric.js/${KEY}`);
   });
