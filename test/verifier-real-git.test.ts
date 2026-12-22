@@ -17,7 +17,11 @@ import { makeManagers } from "./git-helpers.js";
 import { rules } from "./helpers.js";
 import { FakeGithub, FakeSonar, PASS_OUTPUT, ok } from "./verifier-helpers.js";
 
-const git = (cwd: string, ...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { cwd, encoding: "utf8" }).trim();
+/** Runs git in `cwd`; a bare repository is named with --git-dir, so this also works where safe.bareRepository=explicit. */
+const git = (cwd: string, ...args: string[]) => {
+  const bare = existsSync(join(cwd, "HEAD")) && !existsSync(join(cwd, ".git"));
+  return execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...(bare ? [`--git-dir=${cwd}`] : []), ...args], { cwd, encoding: "utf8" }).trim();
+};
 
 const target = { priority: 1, repo: "fork/proj", upstream: "up/proj", sonarProjectKey: "fork_proj", branch: "main", install: "i", test: "t", lint: "l" };
 const SOURCE = "export function parse(text: string): number {\n  return parseInt(text, 10);\n}\n";
