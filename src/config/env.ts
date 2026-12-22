@@ -56,6 +56,10 @@ export type Config = {
   maxAttemptsPerIssue: number;
   /** Consecutive real failures (transient waits do not count) that trip the circuit breaker. */
   circuitBreakerFailures: number;
+  /** A night's circuit breaker cools down this long (ms) before it tries again, at most twice; the third trip ends the night. */
+  circuitBreakerCooldownMs: number;
+  /** In a night, one pass lets the Fixer take at most this many groups before the Verifier opens their PRs. */
+  fixBatchSize: number;
   /** The run stops cleanly this long after the night's first start. */
   maxWallClockMs: number;
   /** Where the Reporter posts its clock-out message. Optional: unset skips it. A secret; never logged or reported. */
@@ -114,6 +118,12 @@ function positiveNumber(name: string, value: string | undefined, fallback: numbe
   return n;
 }
 
+function positiveInteger(name: string, value: string | undefined, fallback: number): number {
+  const n = positiveNumber(name, value, fallback);
+  if (!Number.isInteger(n)) throw new Error(`${name} must be a positive integer (got "${nonEmpty(value)}")`);
+  return n;
+}
+
 function positiveList(name: string, value: string | undefined, fallback: number[]): number[] {
   const v = nonEmpty(value);
   if (v === undefined) return fallback;
@@ -157,6 +167,8 @@ export function loadConfig(env: EnvMap, cwd: string = process.cwd()): Config {
     maxCostUsd: positiveNumber("MAX_COST_PER_NIGHT", env.MAX_COST_PER_NIGHT, 15),
     maxAttemptsPerIssue: Math.round(positiveNumber("MAX_ATTEMPTS_PER_ISSUE", env.MAX_ATTEMPTS_PER_ISSUE, 3)),
     circuitBreakerFailures: Math.round(positiveNumber("CIRCUIT_BREAKER_FAILURES", env.CIRCUIT_BREAKER_FAILURES, 5)),
+    circuitBreakerCooldownMs: Math.round(positiveNumber("CIRCUIT_BREAKER_COOLDOWN_MINUTES", env.CIRCUIT_BREAKER_COOLDOWN_MINUTES, 15) * 60_000),
+    fixBatchSize: positiveInteger("FIX_BATCH_SIZE", env.FIX_BATCH_SIZE, 10),
     maxWallClockMs: Math.round(positiveNumber("MAX_WALL_CLOCK_HOURS", env.MAX_WALL_CLOCK_HOURS, 9) * 3_600_000),
     discordWebhookUrl: nonEmpty(env.DISCORD_WEBHOOK_URL),
     reportBaseUrl: nonEmpty(env.REPORT_BASE_URL) === undefined ? undefined : stripTrailingSlashes(nonEmpty(env.REPORT_BASE_URL) as string),

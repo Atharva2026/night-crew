@@ -50,26 +50,50 @@ export async function sleepUntilWake(deps: Pick<RoundDeps, "guard" | "logger" | 
 }
 
 /**
+ * The circuit breaker tripped and cools down: waits what is left of it (never past the wall clock, and a signal or the
+ * budget ends the night at once), then lets the guard go half-open so the night goes on. A cool-down a killed process
+ * left behind is waited out the same way (the shift does it before its preflight, so a restart during a cool-down asks nothing of the workers).
+ */
+export async function coolDown(deps: Pick<RoundDeps, "guard" | "logger" | "night" | "now" | "sleep">): Promise<void> {
+  const { guard } = deps;
+  const info = guard?.cooldown?.();
+  if (guard === undefined || info === undefined) return;
+  const left = info.resumeAt - deps.now();
+  if (left > 0) await sleepUntilWake(deps, left, `circuit breaker cool-down (trip ${info.trip})`);
+  // The wait may have ended the night (the wall clock, a signal); only a cool-down that still stands is over.
+  if (guard.cooldown?.() !== undefined) guard.endCooldown?.();
+}
+
+/**
  * The all-night loop. A round visits every target in priority order (the first target's empty queue, a failed pass or
  * an unhealthy state all move on to the next one, and the first is tried again in the next round). A round that made
  * progress is followed at once by another; a round with nothing to do sleeps (the poll interval when every queue is
  * empty, a shorter one after failures) and re-polls SonarQube. It ends when the guard stops the night (budget, wall
- * clock, circuit breaker, signal) or the disk is nearly full. It never waits for input and never ends on a failure.
+ * clock, the circuit breaker's final trip, signal) or the disk is nearly full. A first or second breaker trip only pauses it.
+ * A cool-down also stops everything at once; the loop waits it out and goes on. It never waits for input and never ends on a failure.
  */
 export async function runRounds(deps: RoundDeps): Promise<void> {
   const { guard, logger, night } = deps;
-  const stopped = (): boolean => deps.halted() || guard?.stopReason() !== undefined;
+  /** Everything must stop at its next check: for good, or for the circuit breaker's cool-down. */
+  const interrupted = (): boolean => deps.halted() || guard?.stopReason() !== undefined;
+  const cooling = (): boolean => guard?.cooldown?.() !== undefined;
+  /** The night is over: a stop that is not a cool-down. */
+  const ended = (): boolean => deps.halted() || (guard?.stopReason() !== undefined && !cooling());
   const wake = night.get().nextWakeAt;
-  if (wake !== undefined && wake > deps.now() && !stopped()) {
+  if (wake !== undefined && wake > deps.now() && !ended()) {
     await sleepUntilWake(deps, wake - deps.now(), night.get().wakeReason ?? "resuming the sleep of the previous start", true);
   }
-  while (!stopped()) {
+  while (!ended()) {
+    if (cooling()) {
+      await coolDown(deps);
+      continue;
+    }
     const round = night.startRound();
     logger.log({ agent: "shift", target: "-", step: "round", outcome: "start", detail: `round ${round}` });
     let processed = 0;
     let failed = 0;
     for (const target of deps.targets) {
-      if (stopped()) break;
+      if (interrupted()) break;
       if (deps.health.isUnhealthy(targetSlug(target))) {
         logger.log({ agent: "shift", target: target.repo, step: "target_start", outcome: "skipped_unhealthy" });
         failed++;
@@ -85,7 +109,7 @@ export async function runRounds(deps: RoundDeps): Promise<void> {
         logger.log({ agent: "shift", target: target.repo, step: "round", outcome: "error", detail: errorText(error) });
       }
     }
-    if (stopped()) break;
+    if (interrupted()) continue; // the loop condition ends the night, or the top of the loop waits out the cool-down
     logger.log({ agent: "shift", target: "-", step: "round", outcome: processed > 0 ? "progress" : failed > 0 ? "failed" : "idle", detail: `round ${round}: ${processed} group(s) processed, ${failed} target(s) failed` });
     if (processed > 0) continue;
     await sleepUntilWake(deps, failed > 0 ? deps.retryMs : deps.pollMs, failed > 0 ? "a pass failed; trying again later" : "every queue is empty; polling SonarQube again later");

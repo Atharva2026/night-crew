@@ -18,7 +18,7 @@ import { FileGroupLedger, type GroupRecord } from "./state/ledger.js";
 import { removeShiftLock, writeShiftLock } from "./state/lock.js";
 import { writeReport } from "./report/reporter.js";
 import { createSupervisedRunner, resolveWorkers, type WorkerRunner } from "./worker/profile.js";
-import { resumeLine, retryPreflight, runRounds, type VisitResult } from "./night.js";
+import { coolDown, resumeLine, retryPreflight, runRounds, type VisitResult } from "./night.js";
 import { Playbook, defaultPlaybookPath } from "./playbook/playbook.js";
 import { NightState } from "./state/night.js";
 import { BaselineStore } from "./verify/baseline.js";
@@ -106,6 +106,8 @@ export async function runShift(options: ShiftOptions): Promise<ShiftSummary> {
     path: join(config.stateDir, `guard-${date}.json`),
     logger,
     limits: { maxCostUsd: config.maxCostUsd, breakerFailures: config.circuitBreakerFailures, maxWallClockMs: config.maxWallClockMs },
+    // Only an unattended night cools down; fix-one and plain runs stop at the first trip.
+    ...(options.night ? { cooldown: { ms: config.circuitBreakerCooldownMs } } : {}),
     ...(options.now ? { now: options.now } : {}),
   });
   if (options.control) options.control.guard = guard;
@@ -273,6 +275,8 @@ async function runShiftBody(options: ShiftOptions, guard: ShiftGuard | undefined
   const sleepFn = options.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
   const preflight = async (label: string, run: () => Promise<void>): Promise<void> =>
     night === undefined ? run() : retryPreflight(label, run, { guard, logger, backoffMinutes: config.backoffMinutes, sleep: sleepFn });
+  // A restart during a cool-down waits out what is left of it before it asks a worker anything.
+  if (night !== undefined) await coolDown({ guard, logger, night, now: options.now ?? Date.now, sleep: sleepFn });
   if (fixer) await preflight("worker preflight", () => fixer.preflight());
   if (verifier) await preflight("gh preflight", () => verifier.preflight());
   try {
@@ -341,7 +345,14 @@ async function runShiftBody(options: ShiftOptions, guard: ShiftGuard | undefined
   const client = new SonarClient({ baseUrl: config.sonarBaseUrl, organization: config.sonarOrg, token: config.sonarToken, fetch: fetchFn });
   const ctx = { target: "-" };
   const limit = options.fixLimit;
-  const limited: FixerService | undefined = fixer && limit !== undefined ? { run: (target, n = Infinity) => fixer.run(target, Math.min(n, limit)) } : fixer;
+  // A night's pass lets the Fixer take one batch, then the Verifier clears everything in `verifying` before the next pass.
+  // Groups a killed pass already left in `verifying` count against the batch, so a restart in the middle of one never takes a second batch.
+  const batch = night === undefined ? undefined : config.fixBatchSize;
+  const fixCap = (target: string, n: number): number => {
+    const batchLeft = batch === undefined ? Infinity : Math.max(0, batch - (verifier ? ledger.list({ target, state: "verifying" }).length : 0));
+    return Math.min(n, limit ?? Infinity, batchLeft);
+  };
+  const limited: FixerService | undefined = fixer && (limit !== undefined || batch !== undefined) ? { run: (target, n = Infinity) => fixer.run(target, fixCap(target, n)) } : fixer;
   const limitedVerifier: VerifierService | undefined = verifier && limit !== undefined ? { run: (target, n = Infinity) => verifier.run(target, Math.min(n, limit)) } : verifier;
   const runner = new NightShiftRunner({
     stateDir: config.stateDir,
@@ -390,7 +401,7 @@ async function runShiftBody(options: ShiftOptions, guard: ShiftGuard | undefined
         diskStopStep = `the pass of ${target.repo} could continue`;
         break;
       }
-      if (pass.queued === 0) outcome = "drained";
+      if (pass.open === 0) outcome = "drained";
       else if (pass.processed === 0) outcome = "no_progress";
       else continue;
       break;
@@ -433,14 +444,16 @@ async function runShiftBody(options: ShiftOptions, guard: ShiftGuard | undefined
       night!.completePass(slug);
       if (pass.reused) continue; // finished before the last kill: its work is already counted
       processed += pass.processed;
-      if (pass.queued === 0) outcome = "drained";
+      // Drained only when nothing is queued, fixing or verifying; a pass limit or a stop is not drained.
+      if (pass.open === 0) outcome = "drained";
       else if (pass.processed === 0) outcome = "no_progress";
       else continue;
       break;
     }
     logger.log({ agent: "shift", target: target.repo, step: "target_end", outcome, detail: `${passes} pass(es)` });
     outcomes.push({ target: target.repo, outcome, passes, retried: false });
-    return { outcome, processed };
+    // A visit that hit the pass limit has more to do: the round goes on at once instead of sleeping for the poll interval.
+    return { outcome, processed: outcome === "pass_limit" ? Math.max(processed, 1) : processed };
   };
 
   const ordered = [...targets].sort((a, b) => a.priority - b.priority);

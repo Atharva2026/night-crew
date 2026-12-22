@@ -10,7 +10,7 @@ import type { FixerOutput } from "../agents/fixer-stub.js";
 import type { Target } from "../config/targets.js";
 import { targetSlug } from "../config/targets.js";
 import type { RunLogger } from "../log/run-logger.js";
-import type { FileGroupLedger } from "../state/ledger.js";
+import type { FileGroupLedger, GroupState } from "../state/ledger.js";
 import { buildNightShiftWorkflow, type WorkflowDeps } from "./night-shift.js";
 
 export type PassResult = {
@@ -24,6 +24,8 @@ export type PassResult = {
   processed: number;
   /** Groups still queued for the target after the pass. */
   queued: number;
+  /** Groups the night still has work for after the pass: queued, fixing, and verifying when a Verifier runs. A target is drained only at 0. */
+  open: number;
   /** Set when the pass ended early because the disk is nearly full. */
   stopped?: "disk_low" | "guard";
 };
@@ -61,12 +63,16 @@ export class NightShiftRunner {
     const { logger, ledger, ctx } = this.options;
     ctx.target = target.repo;
     const threadId = threadIdFor(date, target, pass);
-    const queued = () => ledger.list({ target: target.repo, state: "queued" }).length;
+    const counts = () => ({
+      queued: ledger.list({ target: target.repo, state: "queued" }).length,
+      // Without a Verifier (--no-verify) a group in `verifying` waits for a person, not for the night.
+      open: (this.options.verifier ? ["queued", "fixing", "verifying"] : ["queued", "fixing"]).reduce((n, state) => n + ledger.list({ target: target.repo, state: state as GroupState }).length, 0),
+    });
 
     const [latest] = await this.store.listByThread(threadId, { limit: 1 });
     if (latest?.status === "succeeded") {
       logger.log({ agent: "shift", target: target.repo, step: `pass_${pass}`, outcome: "reused", detail: `finished run ${latest.id} found in the store` });
-      return { status: "succeeded", reused: true, processed: processedOf(latest.run.output), queued: queued(), ...stoppedOf(latest.run.output) };
+      return { status: "succeeded", reused: true, processed: processedOf(latest.run.output), ...counts(), ...stoppedOf(latest.run.output) };
     }
 
     const app = createOmega({
@@ -90,16 +96,16 @@ export class NightShiftRunner {
       const durationMs = Math.round(performance.now() - started);
       if (run.status === "succeeded") {
         logger.log({ agent: "shift", target: target.repo, step: `pass_${pass}`, outcome: "ok", durationMs, detail: `run ${run.id}` });
-        return { status: "succeeded", reused: false, processed: processedOf(run.output), queued: queued(), ...stoppedOf(run.output) };
+        return { status: "succeeded", reused: false, processed: processedOf(run.output), ...counts(), ...stoppedOf(run.output) };
       }
       const failed = run.steps.find((s) => s.status === "failed");
       const error = failed?.error ?? (failed?.toolResult && !failed.toolResult.ok ? String(failed.toolResult.error ?? "tool failed") : `run ended ${run.status}`);
       logger.log({ agent: "shift", target: target.repo, step: `pass_${pass}`, outcome: "failed", durationMs, detail: `${failed?.nodeId ?? "?"}: ${error}` });
-      return { status: "failed", reused: false, ...(failed ? { failedStep: failed.nodeId } : {}), error, processed: 0, queued: queued() };
+      return { status: "failed", reused: false, ...(failed ? { failedStep: failed.nodeId } : {}), error, processed: 0, ...counts() };
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       logger.log({ agent: "shift", target: target.repo, step: `pass_${pass}`, outcome: "failed", durationMs: Math.round(performance.now() - started), detail: message });
-      return { status: "failed", reused: false, error: message, processed: 0, queued: queued() };
+      return { status: "failed", reused: false, error: message, processed: 0, ...counts() };
     }
   }
 }
