@@ -5,11 +5,13 @@ const ESC = 27;
 /** Removes ANSI colour and cursor sequences (`ESC [ ... letter`) with a linear scan. */
 export function stripAnsi(text: string): string {
   let out = "";
+  let skipUntil = -1; // the end of an escape sequence already dropped
   for (let i = 0; i < text.length; i++) {
+    if (i <= skipUntil) continue;
     if (text.charCodeAt(i) === ESC && text[i + 1] === "[") {
       let end = i + 2;
       while (end < text.length && !/[A-Za-z]/.test(text[end]!)) end++;
-      i = end;
+      skipUntil = end;
       continue;
     }
     out += text[i];

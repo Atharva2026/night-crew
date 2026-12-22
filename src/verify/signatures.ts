@@ -108,14 +108,16 @@ function readHead(lines: readonly string[], start: number, kind: Kind): Head {
   const last = Math.min(lines.length, start + MAX_HEAD_LINES);
   for (let row = start; row < last; row++) {
     const line = lines[row]!;
+    let skipUntil = -1; // the end of a string literal already copied into `text`
     for (let col = 0; col < line.length; col++) {
+      if (col <= skipUntil) continue;
       const c = line[col]!;
       if (c === "/" && line[col + 1] === "/") break;
       if (c === '"' || c === "'" || c === "`") {
         const close = line.indexOf(c, col + 1);
         const end = close === -1 ? line.length - 1 : close;
         text += line.slice(col, end + 1);
-        col = end;
+        skipUntil = end;
         continue;
       }
       if ("([".includes(c)) depth++;
