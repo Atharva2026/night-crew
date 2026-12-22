@@ -1,0 +1,13 @@
+diff --git a/src/parse.js b/src/parse.js
+index bfaa731..41e7fa5 100644
+--- a/src/parse.js
++++ b/src/parse.js
+@@ -1,7 +1,7 @@
+ // Reads quantities typed into an order form.
+ 
+ export function parseQuantity(text) {
+-  const quantity = parseInt(text, 10);
++  const quantity = Number.parseInt(text, 10);
+   return Number.isNaN(quantity) ? 0 : quantity;
+ }
+ 

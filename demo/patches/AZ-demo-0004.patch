@@ -1,0 +1,13 @@
+diff --git a/src/format.js b/src/format.js
+index 64bee09..87575d5 100644
+--- a/src/format.js
++++ b/src/format.js
+@@ -1,7 +1,7 @@
+ // Turns user input and numbers into display text.
+ 
+ export function toCents(text) {
+-  const dollars = parseFloat(text);
++  const dollars = Number.parseFloat(text);
+   return Math.round(dollars * 100);
+ }
+ 

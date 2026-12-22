@@ -1,0 +1,11 @@
+diff --git a/src/parse.js b/src/parse.js
+index bfaa731..3453116 100644
+--- a/src/parse.js
++++ b/src/parse.js
+@@ -6,5 +6,5 @@ export function parseQuantity(text) {
+ }
+ 
+ export function isEmptyOrder(count) {
+-  return count === "0";
++  return count === 0;
+ }

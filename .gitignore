@@ -6,6 +6,7 @@ node_modules/
 /state/
 /worktrees/
 /workdir/
+/.demo/
 *.log.tmp
 .DS_Store
 coverage/

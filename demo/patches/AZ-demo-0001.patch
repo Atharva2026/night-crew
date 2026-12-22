@@ -1,0 +1,18 @@
+diff --git a/src/cart.js b/src/cart.js
+index 69ab3cb..b5e98f0 100644
+--- a/src/cart.js
++++ b/src/cart.js
+@@ -1,12 +1,7 @@
+ // Small helpers over the items in a shopping cart.
+ 
+ export function firstItem(items) {
+-  let first;
+-  for (const item of items) {
+-    first = item;
+-    break;
+-  }
+-  return first;
++  return items[0];
+ }
+ 
+ class CartEvent {
