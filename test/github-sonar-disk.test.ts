@@ -23,16 +23,19 @@ describe("GithubClient", () => {
     expect(() => new GithubClient(async () => "", "a/b", "A/B")).toThrow(/same repo/);
   });
 
-  it("creates the label once, opens a draft PR, finds it, edits it, marks it ready and closes it with a comment", async () => {
+  it("creates the label once, opens a normal PR, finds it, edits it, marks it ready and closes it with a comment", async () => {
     const { gh, client } = make();
     await client.authStatus();
     await client.ensureLabel();
     await client.ensureLabel();
     expect(gh.count("label create")).toBe(1);
     expect(await client.findOpenPr("b")).toBeUndefined();
-    const created = await client.createDraftPr({ base: "master", head: "b", title: "T", body: "B" });
+    const created = await client.createPr({ base: "master", head: "b", title: "T", body: "B" });
     expect(created).toEqual({ number: 1, url: `https://github.com/${FORK}/pull/1` });
-    expect(await client.findOpenPr("b")).toMatchObject({ number: 1, isDraft: true, labels: ["night-shift"], title: "T" });
+    expect(gh.calls.find((a) => a.slice(0, 2).join(" ") === "pr create")).not.toContain("--draft");
+    expect(await client.findOpenPr("b")).toMatchObject({ number: 1, isDraft: false, labels: ["night-shift"], title: "T" });
+    gh.prs[0]!.draft = true; // a PR opened by older code
+    expect(await client.viewPr(1)).toMatchObject({ isDraft: true });
     await client.editBody(1, "new body");
     await client.markReady(1);
     expect(await client.viewPr(1)).toMatchObject({ isDraft: false, state: "OPEN" });
@@ -58,7 +61,7 @@ describe("GithubClient", () => {
 
   it("fails when gh prints no pull request url", async () => {
     const runner: GhRunner = async () => "created something\n";
-    await expect(new GithubClient(runner, FORK, "up/stream").createDraftPr({ base: "m", head: "h", title: "t", body: "b" })).rejects.toThrow(/printed no pull request url/);
+    await expect(new GithubClient(runner, FORK, "up/stream").createPr({ base: "m", head: "h", title: "t", body: "b" })).rejects.toThrow(/printed no pull request url/);
   });
 
   it("reads a pull request number from its url", () => {

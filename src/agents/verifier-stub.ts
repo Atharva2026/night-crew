@@ -28,7 +28,7 @@ export function createVerifierStubTool(logger: RunLogger, ledger: Pick<FileGroup
           issueKeys: group.issueKeys,
           step: "would_verify",
           outcome: "dry_run",
-          detail: `would run diff check, install, test and lint, open a draft PR for ${group.branch ?? "the branch"} and wait for the SonarQube PR analysis`,
+          detail: `would run diff check, install, test and lint, open a PR for ${group.branch ?? "the branch"} and wait for the SonarQube PR analysis`,
         });
       }
       return { wouldVerify: groups.length, processed: 0 } as unknown as JsonValue;

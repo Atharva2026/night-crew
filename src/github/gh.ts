@@ -104,9 +104,9 @@ export class GithubClient {
     }
   }
 
-  /** Opens a draft pull request with the label. Returns it with its number and url. */
-  async createDraftPr(pr: NewPullRequest): Promise<{ number: number; url: string }> {
-    const out = await this.run(["pr", "create", "--repo", this.repo, "--base", pr.base, "--head", pr.head, "--draft", "--title", pr.title, "--body", pr.body, "--label", LABEL]);
+  /** Opens a normal (non-draft) pull request with the label, so SonarQube Cloud analyses it. Returns it with its number and url. */
+  async createPr(pr: NewPullRequest): Promise<{ number: number; url: string }> {
+    const out = await this.run(["pr", "create", "--repo", this.repo, "--base", pr.base, "--head", pr.head, "--title", pr.title, "--body", pr.body, "--label", LABEL]);
     const url = out.trim().split("\n").at(-1) ?? "";
     const number = prNumberFromUrl(url);
     if (number === undefined) throw new Error(`gh pr create printed no pull request url: ${out.trim().slice(0, 200)}`);

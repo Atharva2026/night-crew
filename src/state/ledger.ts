@@ -98,7 +98,7 @@ export type GroupRecord = {
   /** Fixer retries the Verifier has asked for (at most two). */
   retries?: number;
   retry?: RetryState;
-  /** Draft pull request of the group. */
+  /** Pull request of the group. */
   pr?: { number: number; url: string };
   abandon?: AbandonState;
   createdAt: string;

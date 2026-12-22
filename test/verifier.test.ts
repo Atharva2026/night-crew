@@ -9,7 +9,7 @@ import { FILE, ISSUE, PASS_OUTPUT, PROJECT, TARGET, bad, ok, verifierHarness, ty
 const MIN = 60_000;
 
 describe("Verifier: a passing group", () => {
-  it("checks, installs, tests, lints, pushes, opens a draft PR, waits for Sonar and marks it ready", async () => {
+  it("checks, installs, tests, lints, pushes, opens a non-draft PR, waits for Sonar and finishes without gh pr ready", async () => {
     const h = verifierHarness();
     h.sonar.appearsAfter = 2;
     h.passing(1);
@@ -32,11 +32,12 @@ describe("Verifier: a passing group", () => {
     expect(h.commandLog[0]!.request.env).toMatchObject({ npm_config_store_dir: join(h.config.storeDir, "pnpm"), CI: "true", PATH: "/usr/bin:/bin" });
     expect(existsSync(join(h.dir, "worktrees", "Atharva2026_fabric.js", "_baseline"))).toBe(false);
 
-    // Pushed once, to the fork, the commit itself; PR opened as a draft against the fork's default branch.
+    // Pushed once, to the fork, the commit itself; PR opened as a normal (non-draft) PR against the fork's default branch.
     expect(h.repo.pushes).toEqual([["push", "origin", `${g.commit}:refs/heads/${g.branch}`]]);
     expect(h.gh.count("pr create")).toBe(1);
     const created = h.gh.calls.find((a) => a.slice(0, 2).join(" ") === "pr create")!;
-    expect(created).toEqual(expect.arrayContaining(["--repo", "Atharva2026/fabric.js", "--base", "master", "--head", g.branch!, "--draft", "--label", "night-shift", "--title", "fix(sonar): resolve typescript:S7773 in src/util/misc.ts"]));
+    expect(created).toEqual(expect.arrayContaining(["--repo", "Atharva2026/fabric.js", "--base", "master", "--head", g.branch!, "--label", "night-shift", "--title", "fix(sonar): resolve typescript:S7773 in src/util/misc.ts"]));
+    expect(created).not.toContain("--draft");
     expect([...h.gh.repos]).toEqual(["Atharva2026/fabric.js"]);
     expect(h.gh.labels.has("night-shift")).toBe(true);
 
@@ -44,6 +45,7 @@ describe("Verifier: a passing group", () => {
     expect(h.sleeps).toEqual([30_000, 60_000]);
     const pr = h.gh.prs[0]!;
     expect(pr.draft).toBe(false);
+    expect(h.gh.count("pr ready")).toBe(0);
     expect(pr.labels).toEqual(["night-shift"]);
     expect(pr.body).toContain(`https://sonarcloud.io/project/issues?id=${PROJECT}&open=g1-i1&issues=g1-i1`);
     expect(pr.body).toContain("RESULT: fixed — used Number.parseInt");
@@ -53,7 +55,7 @@ describe("Verifier: a passing group", () => {
     expect(pr.body).toContain("Worker `primary`, model `claude-sonnet`");
     expect(pr.state).toBe("OPEN");
     expect(h.gh.count("pr close")).toBe(0);
-    expect(h.steps()).toEqual(expect.arrayContaining(["verifier:baseline:recorded", "verifier:diff_check:ok", "verifier:push:ok", "verifier:pr_open:created_draft", "verifier:sonar_wait:analysed", "verifier:pr_ready:ok", "verifier:group_final:pr_open"]));
+    expect(h.steps()).toEqual(expect.arrayContaining(["verifier:baseline:recorded", "verifier:diff_check:ok", "verifier:push:ok", "verifier:pr_open:created", "verifier:sonar_wait:analysed", "verifier:pr_ready:ok", "verifier:group_final:pr_open"]));
   });
 
   it("records the baseline once per night and reuses it for the next group", async () => {
@@ -79,6 +81,18 @@ describe("Verifier: a passing group", () => {
     expect(await h.verifier.run(FABRIC.repo)).toMatchObject({ processed: 1 });
     expect(await h.verifier.run(FABRIC.repo)).toEqual({ processed: 0, prOpen: 0, gaveUp: 0, skipped: 0 });
     await expect(h.verifier.run("nobody/nothing")).rejects.toThrow(/unknown target/);
+  });
+
+  it("marks a resumed draft PR ready before it waits for Sonar", async () => {
+    const h = verifierHarness();
+    h.passing(1);
+    h.gh.labels.add("night-shift");
+    h.gh.prs.push({ number: 1, url: "https://github.com/Atharva2026/fabric.js/pull/1", head: h.group().branch!, base: "master", title: "t", body: "", draft: true, state: "OPEN", labels: ["night-shift"], comments: [] });
+    await h.verifier.run(FABRIC.repo);
+    expect(h.gh.count("pr ready")).toBe(1);
+    expect(h.steps()).toEqual(expect.arrayContaining(["verifier:pr_open:found_existing", "verifier:pr_open:marked_ready", "verifier:sonar_wait:analysed", "verifier:pr_ready:ok"]));
+    expect(h.steps().indexOf("verifier:pr_open:marked_ready")).toBeLessThan(h.steps().indexOf("verifier:sonar_wait:analysed"));
+    expect(h.gh.prs[0]!.draft).toBe(false);
   });
 
   it("reuses an open PR it finds for the branch instead of opening a second one", async () => {
@@ -173,7 +187,7 @@ describe("Verifier: failures go back to the Fixer", () => {
     expect(h.gh.count("pr create")).toBe(0);
   });
 
-  it("closes the draft PR with the reason and deletes the remote branch when Sonar keeps failing", async () => {
+  it("closes the PR with the reason and deletes the remote branch when Sonar keeps failing", async () => {
     const h = verifierHarness({ worker: () => FIXED });
     h.sonar.set(1, { gate: "ERROR", conditions: [{ metricKey: "new_coverage", status: "ERROR", actualValue: "40.0", errorThreshold: "80" }], open: [{ ...ISSUE }], newIssues: [{ key: "new-1", rule: "typescript:S1234", component: `${PROJECT}:${FILE}`, message: "A shiny new problem" }] });
 
@@ -187,7 +201,7 @@ describe("Verifier: failures go back to the Fixer", () => {
     expect(g.reason).toContain("quality gate is ERROR");
     expect(h.workerRuns[0]!.prompt).toContain("A shiny new problem");
     const pr = h.gh.prs[0]!;
-    expect(pr).toMatchObject({ state: "CLOSED", draft: true });
+    expect(pr).toMatchObject({ state: "CLOSED", draft: false });
     expect(pr.comments).toHaveLength(1);
     expect(pr.comments[0]).toContain("A shiny new problem");
     expect(pr.comments[0]).toContain("2 Fixer retries");
@@ -196,7 +210,7 @@ describe("Verifier: failures go back to the Fixer", () => {
     expect(h.gh.count("pr create")).toBe(1); // the same PR through all three rounds
     expect(h.repo.pushes).toHaveLength(3); // the first push, and one replacement per retry
     expect(h.repo.pushes[1]![1]).toMatch(/^--force-with-lease=refs\/heads\//);
-    expect(h.gh.prs[0]!.draft).toBe(true);
+    expect(h.gh.prs[0]!.draft).toBe(false);
   });
 
   it("gives up at once, with both reasons, when the Fixer cannot correct the problem", async () => {
@@ -302,12 +316,12 @@ describe("Verifier: infrastructure is never the Fixer's fault", () => {
     expect(h.group().reason).toContain("timed out after 20 min");
   });
 
-  it("skips with sonar_analysis_timeout after 20 minutes of polling and leaves the PR a draft", async () => {
+  it("skips with sonar_analysis_timeout after 20 minutes of polling and leaves the PR open", async () => {
     const h = verifierHarness(); // no analysis ever appears
     expect(await h.verifier.run(FABRIC.repo)).toMatchObject({ processed: 1, skipped: 1 });
     expect(h.group()).toMatchObject({ state: "skipped" });
     expect(h.group().reason).toMatch(/^sonar_analysis_timeout: /);
-    expect(h.gh.prs[0]).toMatchObject({ draft: true, state: "OPEN" });
+    expect(h.gh.prs[0]).toMatchObject({ draft: false, state: "OPEN" });
     expect(h.gh.count("pr close")).toBe(0);
     expect(h.repo.deletes).toEqual([]);
     expect(h.sleeps.reduce((a, b) => a + b, 0)).toBe(20 * MIN);

@@ -30,7 +30,7 @@ const counts = (h: Harness) => ({
 });
 
 describe("Verifier: a kill at each step of a passing group", () => {
-  const baseline = { installs: 1, tests: 1, lints: 1, baselineInstalls: 1, baselineTests: 1, pushes: 1, creates: 1, ready: 1 };
+  const baseline = { installs: 1, tests: 1, lints: 1, baselineInstalls: 1, baselineTests: 1, pushes: 1, creates: 1, ready: 0 };
 
   // [name, point, phase, nth, what a restart must not repeat (the expected totals)]
   const cases: [string, string, "before" | "after", number, Partial<typeof baseline>][] = [
@@ -49,7 +49,7 @@ describe("Verifier: a kill at each step of a passing group", () => {
     ["Sonar answered", "log:verifier:sonar_wait", "before", 1, {}],
     ["the verdict is known", "log:verifier:sonar_verdict", "before", 1, {}],
     ["the body was finalised", "pr edit", "after", 1, {}],
-    ["the PR was marked ready but not saved", "pr ready", "after", 1, {}],
+    ["the PR was checked for being ready but not saved", "pr view", "after", 1, {}],
     ["the PR is ready, before the group is finished", "log:verifier:pr_ready", "before", 1, {}],
   ];
 
@@ -77,7 +77,7 @@ describe("Verifier: a kill at each step of a passing group", () => {
   it("never opens a second PR or pushes twice when killed at every network step in a row", async () => {
     let h = verifierHarness();
     h.passing(1);
-    const points: [string, "before" | "after", number][] = [["push", "after", 1], ["pr create", "after", 1], ["log:verifier:sonar_wait", "before", 1], ["pr edit", "after", 1], ["pr ready", "after", 1]];
+    const points: [string, "before" | "after", number][] = [["push", "after", 1], ["pr create", "after", 1], ["log:verifier:sonar_wait", "before", 1], ["pr edit", "after", 1], ["pr view", "after", 1]];
     for (const [point, phase, nth] of points) {
       h.crash.arm(point, phase, nth);
       await expect(h.verifier.run(FABRIC.repo)).rejects.toBeInstanceOf(CrashError);
@@ -85,7 +85,20 @@ describe("Verifier: a kill at each step of a passing group", () => {
     }
     await h.verifier.run(FABRIC.repo);
     expect(h.group().state).toBe("pr_open");
-    expect(counts(h)).toMatchObject({ pushes: 1, creates: 1, ready: 1 });
+    expect(counts(h)).toMatchObject({ pushes: 1, creates: 1, ready: 0 });
+  });
+
+  it("marks a saved PR that is still a draft ready before the Sonar wait when it resumes", async () => {
+    const first = verifierHarness();
+    first.passing(1);
+    first.crash.arm("log:verifier:pr_open", "before", 1);
+    await expect(first.verifier.run(FABRIC.repo)).rejects.toBeInstanceOf(CrashError);
+    first.gh.prs[0]!.draft = true; // opened by older code
+    const second = verifierHarness({ restartOf: first });
+    expect(await second.verifier.run(FABRIC.repo)).toMatchObject({ prOpen: 1 });
+    expect(second.gh.count("pr ready")).toBe(1);
+    expect(second.gh.prs[0]!.draft).toBe(false);
+    expect(second.steps().indexOf("verifier:pr_open:marked_ready")).toBeLessThan(second.steps().indexOf("verifier:sonar_wait:analysed"));
   });
 });
 

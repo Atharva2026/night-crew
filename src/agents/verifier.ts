@@ -89,7 +89,7 @@ function classifyNetwork(error: unknown): { transient: boolean; skipReason: stri
 
 /**
  * The strict Verifier. It trusts nothing the Fixer says: it re-checks the diff, installs, runs the test and lint
- * commands itself against the night's baseline, publishes a draft PR on the fork, waits for the SonarQube Cloud
+ * commands itself against the night's baseline, publishes a PR on the fork, waits for the SonarQube Cloud
  * analysis of that PR and only then marks it ready. A failed check goes back to the Fixer with the exact reason (at
  * most twice); after that the group gives up, the PR is closed with the reason and the remote branch is deleted.
  * Infrastructure trouble (a failing install, no analysis in time, GitHub unreachable) skips the group instead; it is
@@ -254,7 +254,7 @@ export class Verifier implements VerifierService {
     return problems;
   }
 
-  /** Push, draft PR, the SonarQube verdict, the final body and `gh pr ready`. */
+  /** Push, PR, the SonarQube verdict, the final body and (for a PR that is still a draft) `gh pr ready`. */
   private async remoteChecks(run: Run): Promise<Check> {
     const { target } = run;
     const pr = await this.publish(target, run.record, run.path, run.progress, run.save);
@@ -564,7 +564,11 @@ export class Verifier implements VerifierService {
     this.log(target, record, { step: "push", outcome: "ok", durationMs: Math.round(performance.now() - started), detail: `${branch} at ${commit.slice(0, 12)}${remote === undefined ? "" : ` (replaced ${remote.slice(0, 12)})`}` });
   }
 
-  /** Pushes, then finds or opens the group's draft PR with the night-shift label. */
+  /**
+   * Pushes, then finds or opens the group's PR with the night-shift label. It is opened as a normal PR because
+   * SonarQube Cloud does not analyse drafts; a PR found again that is still a draft (older code) is marked ready
+   * before the analysis is awaited.
+   */
   private async publish(target: Target, record: GroupRecord, path: string, progress: VerifyProgress, save: (patch: Partial<VerifyProgress>) => void): Promise<{ number: number; url: string }> {
     const { ledger, git } = this.deps;
     if (progress.pushed !== true) {
@@ -572,21 +576,35 @@ export class Verifier implements VerifierService {
       save({ pushed: true });
     }
     const known = ledger.get(record.key)!.pr;
-    if (known !== undefined) return known;
+    if (known !== undefined) {
+      if (progress.sonar === undefined) {
+        const current = await this.net(target, record, "gh pr view", () => this.client(target).viewPr(known.number));
+        await this.undraft(target, record, known, current.isDraft);
+      }
+      return known;
+    }
     const branch = record.branch ?? "";
     const existing = await this.net(target, record, "gh pr list", () => this.client(target).findOpenPr(branch));
     let pr: { number: number; url: string };
     if (existing === undefined) {
       const title = (await git(["log", "-1", "--format=%s", "HEAD"], { cwd: path })).trim();
       await this.net(target, record, "gh label", () => this.client(target).ensureLabel());
-      pr = await this.net(target, record, "gh pr create", () => this.client(target).createDraftPr({ base: target.branch, head: branch, title, body: this.body(target, record, progress, undefined) }));
-      this.log(target, record, { step: "pr_open", outcome: "created_draft", detail: pr.url });
+      pr = await this.net(target, record, "gh pr create", () => this.client(target).createPr({ base: target.branch, head: branch, title, body: this.body(target, record, progress, undefined) }));
+      this.log(target, record, { step: "pr_open", outcome: "created", detail: pr.url });
     } else {
       pr = { number: existing.number, url: existing.url };
       this.log(target, record, { step: "pr_open", outcome: "found_existing", detail: pr.url });
+      if (progress.sonar === undefined) await this.undraft(target, record, pr, existing.isDraft);
     }
     ledger.update(record.key, { pr });
     return pr;
+  }
+
+  /** A PR opened by older code may still be a draft, which SonarQube Cloud never analyses: mark it ready before waiting. */
+  private async undraft(target: Target, record: GroupRecord, pr: { number: number; url: string }, isDraft: boolean): Promise<void> {
+    if (!isDraft) return;
+    await this.net(target, record, "gh pr ready", () => this.client(target).markReady(pr.number));
+    this.log(target, record, { step: "pr_open", outcome: "marked_ready", detail: `${pr.url} was a draft; marked ready for review so SonarQube Cloud analyses it` });
   }
 
   /** Polls the PR analysis with backoff until it exists for the pushed commit, or the time is up (infrastructure, not the Fixer's fault). */
@@ -603,7 +621,7 @@ export class Verifier implements VerifierService {
       const remaining = config.sonarAnalysisTimeoutMs - (this.now() - started);
       if (remaining <= 0) {
         this.log(target, record, { step: "sonar_wait", outcome: "timeout", durationMs: this.now() - started, detail: `no analysis of pull request #${pr} after ${Math.round(config.sonarAnalysisTimeoutMs / 60_000)} min` });
-        throw new InfraError(`SonarQube Cloud did not analyse pull request #${pr} within ${Math.round(config.sonarAnalysisTimeoutMs / 60_000)} minutes; the PR stays a draft`, "sonar_analysis_timeout");
+        throw new InfraError(`SonarQube Cloud did not analyse pull request #${pr} within ${Math.round(config.sonarAnalysisTimeoutMs / 60_000)} minutes`, "sonar_analysis_timeout");
       }
       const seconds = SONAR_POLL_SECONDS[Math.min(poll, SONAR_POLL_SECONDS.length - 1)] ?? 300;
       await this.sleep(Math.min(seconds * 1000, remaining));
@@ -619,8 +637,8 @@ export class Verifier implements VerifierService {
   }
 
   /**
-   * `gave_up`: closes the draft PR with the reason as a comment, deletes the remote branch, then moves the group and
-   * removes the worktree. `skipped` touches nothing on GitHub (a PR waiting for its analysis stays a draft).
+   * `gave_up`: closes the PR with the reason as a comment, deletes the remote branch, then moves the group and
+   * removes the worktree. `skipped` touches nothing on GitHub (a PR waiting for its analysis stays open).
    */
   private async completeAbandon(target: Target, record: GroupRecord): Promise<Final> {
     const { ledger, worktrees, git } = this.deps;
@@ -657,7 +675,7 @@ export class Verifier implements VerifierService {
 export function createVerifierTool(verifier: VerifierService) {
   return tool({
     name: VERIFIER_TOOL_NAME,
-    description: "Verifies each group the Fixer left in verifying: runs the checks itself, opens a draft pull request on the fork, waits for the SonarQube Cloud analysis and marks it ready.",
+    description: "Verifies each group the Fixer left in verifying: runs the checks itself, opens a pull request on the fork and waits for the SonarQube Cloud analysis.",
     inputSchema: {
       type: "object",
       properties: { target: { type: "string" }, fixed: { type: "number" } },
