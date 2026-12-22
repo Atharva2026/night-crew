@@ -69,7 +69,7 @@ export function compare(tonight: NightSnapshot, previous: NightSnapshot | undefi
     ...Object.keys(tonight.counts).map((label) => ({ label, tonight: String(tonight.counts[label] ?? 0), last: previous === undefined ? "n/a" : String(previous.counts[label] ?? 0) })),
     { label: "Cost (notional)", tonight: `$${tonight.cost.toFixed(2)}`, last: previous === undefined ? "n/a" : `$${previous.cost.toFixed(2)}` },
   ];
-  const ruleNames = [...new Set([...tonight.playbook.rules.map((r) => r.rule), ...(previous?.playbook.rules.map((r) => r.rule) ?? [])])].sort();
+  const ruleNames = [...new Set([...tonight.playbook.rules.map((r) => r.rule), ...(previous?.playbook.rules.map((r) => r.rule) ?? [])])].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
   const rules = ruleNames.map((rule) => ({
     label: rule,
     tonight: ruleCell(tonight.playbook.rules.find((r) => r.rule === rule)),

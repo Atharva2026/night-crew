@@ -170,7 +170,7 @@ export function createTriageTool(rules: Rules, ledger: FileGroupLedger, playbook
         const issues = g.issues.map((i) => ({ key: i.key, startLine: i.startLine, endLine: i.endLine, message: i.message }));
         if (ledger.enqueue({ key: g.key, target, rule: g.rule, files: g.files, issueKeys: g.issueKeys, lines: g.lines, issues })) enqueued++;
       }
-      const deprioritizedRules = playbook === undefined ? [] : [...new Set(result.groups.map((g) => g.rule).filter((r) => playbook.isDeprioritized(r)))].sort();
+      const deprioritizedRules = playbook === undefined ? [] : [...new Set(result.groups.map((g) => g.rule).filter((r) => playbook.isDeprioritized(r)))].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
       const output: TriageToolOutput = { ...result, target, projectKey, enqueued, deprioritizedRules };
       return output as unknown as JsonValue;
     },

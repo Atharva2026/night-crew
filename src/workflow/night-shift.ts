@@ -45,7 +45,7 @@ export function logSkipped(logger: RunLogger, target: string, rejected: TriageTo
     byReason.set(r.reason, entry);
   }
   for (const [reason, entry] of byReason) {
-    const files = [...entry.files].sort();
+    const files = [...entry.files].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
     const shown = files.slice(0, SKIPPED_FILES_SHOWN).join(", ");
     const more = files.length > SKIPPED_FILES_SHOWN ? `, and ${files.length - SKIPPED_FILES_SHOWN} more` : "";
     logger.log({

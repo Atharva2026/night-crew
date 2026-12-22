@@ -93,7 +93,7 @@ type Group = {
 
 const GROUP_AGENTS = new Set(["fixer", "verifier"]);
 
-export const groupId = (keys: readonly string[]): string => [...keys].sort().join(",");
+export const groupId = (keys: readonly string[]): string => [...keys].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)).join(",");
 
 const short = (text: string | undefined, max = 400): string => {
   const flat = (text ?? "").replaceAll(/\s+/g, " ").trim();
