@@ -1,5 +1,5 @@
 import type { LogRecord } from "../log/run-logger.js";
-import { STOP_LABEL, STOP_STEPS } from "./compute.js";
+import { isBreakerPause, STOP_LABEL, STOP_STEPS } from "./compute.js";
 
 export type NodeKind = "start" | "resume" | "end" | "stop" | "crash" | "fix" | "pr" | "reject" | "retry" | "giveup" | "wait" | "timeout" | "idle" | "switch" | "skip" | "info";
 
@@ -40,6 +40,7 @@ function shiftMilestone(r: LogRecord): Milestone | undefined {
 }
 
 function stopMilestone(r: LogRecord): Milestone | undefined {
+  if (isBreakerPause(r)) return make(r, "wait", "breaker_pause", withDetail("circuit breaker paused the shift", r.detail), "{n} circuit breaker pauses", MAIN);
   const kind = STOP_STEPS[r.step];
   if (kind === undefined || !((r.agent === "guard" && r.outcome === "stopped") || r.step === "disk_stop")) return undefined;
   return make(r, "stop", r.step, withDetail(STOP_LABEL[kind], r.detail), `{n} stops: ${STOP_LABEL[kind]}`, MAIN);

@@ -18,7 +18,7 @@ h1{font-size:22px;margin:0 0 4px}h2{font-size:16px;margin:22px 0 8px;border-bott
 nav{display:flex;flex-wrap:wrap;gap:6px 16px;margin:8px 0}nav a{font-weight:600}
 .card{background:var(--card);border:1px solid var(--border);border-radius:6px;padding:10px 14px;margin:8px 0}
 .wrong{border-left:5px solid var(--red)}.fine{border-left:5px solid var(--green)}
-ul{margin:4px 0;padding-left:20px}.tw{overflow-x:auto}table{border-collapse:collapse;width:100%;background:var(--card)}th,td{border:1px solid var(--border);padding:4px 8px;text-align:left;vertical-align:top}th{background:var(--th)}
+ul{margin:4px 0;padding-left:20px}li{overflow-wrap:anywhere}.tw{overflow-x:auto}table{border-collapse:collapse;width:100%;background:var(--card)}th,td{border:1px solid var(--border);padding:4px 8px;text-align:left;vertical-align:top}th{background:var(--th)}
 .num{text-align:right;font-variant-numeric:tabular-nums}.muted{color:var(--muted)}code{background:var(--th);padding:0 3px;border-radius:3px}
 [hidden]{display:none!important}
 .graph,.log,.legend,.lanes{list-style:none;margin:0;padding:0}

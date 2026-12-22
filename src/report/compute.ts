@@ -9,6 +9,9 @@ const STOP_ORDER: StopKind[] = ["circuit_breaker", "budget", "wall_clock", "sign
 
 export const STOP_STEPS: Record<string, StopKind> = { circuit_breaker: "circuit_breaker", budget_stop: "budget", wall_clock_stop: "wall_clock", signal: "signal", disk_stop: "disk_low" };
 
+/** The log line of a breaker trip that only pauses the night (the guard cools down, then goes on). */
+export const isBreakerPause = (r: LogRecord): boolean => r.agent === "guard" && r.step === "circuit_breaker" && r.outcome === "cooling_down";
+
 export const STOP_LABEL: Record<StopKind, string> = {
   circuit_breaker: "circuit breaker tripped",
   budget: "cost budget reached",
@@ -269,7 +272,8 @@ function timelineOf(records: readonly LogRecord[], crashList: readonly Crash[], 
     else if (r.step === "tirion_run" && r.outcome === "waiting_for_model") add(r.time, "wait", `waiting for the model${where}`);
     else if (r.step === "network_wait") add(r.time, "wait", `waiting for the network${where}`);
     else if (r.step === "worker_switch") add(r.time, "switch", `${r.outcome.replaceAll("_", " ")}${r.model === undefined ? "" : ` (${r.model})`}`);
-    else if (r.step in STOP_STEPS && (r.agent === "guard" || r.step === "disk_stop")) add(r.time, "stop", STOP_LABEL[STOP_STEPS[r.step] as StopKind]);
+    else if (isBreakerPause(r)) add(r.time, "wait", "circuit breaker paused the shift");
+    else if (r.step in STOP_STEPS && ((r.agent === "guard" && r.outcome === "stopped") || r.step === "disk_stop")) add(r.time, "stop", STOP_LABEL[STOP_STEPS[r.step] as StopKind]);
   }
   for (const c of crashList) add(c.time, "bad", "process died");
   if (interimAt !== undefined) add(interimAt, "target", "still running (interim report)");
@@ -296,6 +300,8 @@ function wrongSections(args: {
   skipped: { target: string; reason: string; keys: number; where: string }[];
   needsYou: { target: string; reason: string; keys: number; files: string }[];
   gaveUp: { target: string; keys: number; reason: string }[];
+  /** Circuit breaker trips that only paused the night. */
+  pauses: string[];
   errors: string[];
   unfinished: string[];
   lintWarnings: string[];
@@ -310,6 +316,7 @@ function wrongSections(args: {
     "The run stopped early",
     args.stops.map((s) => `${clock(s.time)} ${STOP_LABEL[s.kind]}: ${short(s.detail, 900)}`),
   );
+  push("The circuit breaker paused the run", args.pauses);
   push("Run errors", args.errors);
   push(
     "Crashes and resumes",
@@ -436,7 +443,7 @@ export function computeReport(input: { date: string; records: readonly LogRecord
     records: records.length,
     unreadable: input.unreadable ?? 0,
     stops,
-    wrong: wrongSections({ stops, crashList, rejections, skipped, needsYou, gaveUp, errors, unfinished, lintWarnings, waits: { usage, fallbacks, modelMs, networkMs, sonarMs, networkWaits }, unreadable: input.unreadable ?? 0 }),
+    wrong: wrongSections({ stops, pauses: records.filter(isBreakerPause).map((r) => `${clock(r.time)} ${short(r.detail, 900)}`), crashList, rejections, skipped, needsYou, gaveUp, errors, unfinished, lintWarnings, waits: { usage, fallbacks, modelMs, networkMs, sonarMs, networkWaits }, unreadable: input.unreadable ?? 0 }),
     counts,
     sonar: sonarRows(records, list),
     prs,

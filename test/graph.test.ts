@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { LogRecord } from "../src/log/run-logger.js";
+import { computeReport } from "../src/report/compute.js";
 import { MAX_NODES, buildGraph, layoutGraph, type GraphNode } from "../src/report/graph.js";
 import { classify, recordIsProblem } from "../src/report/milestones.js";
 import { DATE, TARGET, cleanNight, failureNight, line } from "./report-fixtures.js";
@@ -11,6 +12,24 @@ const committed = (minute: number, key: string, target = TARGET) => line(minute,
 const pr = (minute: number, key: string, target = TARGET) => line(minute, "verifier", "group_final", "pr_open", [key], {}, target);
 const visit = (minute: number, step: "target_start" | "target_end", target: string, outcome = step === "target_start" ? "start" : "drained") => line(minute, "shift", step, outcome, [], {}, target);
 const kinds = (nodes: readonly GraphNode[]) => nodes.map((n) => n.kind);
+
+describe("a circuit breaker that only pauses the night", () => {
+  const paused = [start(0), line(1, "guard", "circuit_breaker", "cooling_down", [], { detail: "trip 1 of 3: 5 failures in a row" }, "-"), line(16, "guard", "circuit_breaker", "half_open", [], { detail: "cool-down over" }, "-"), pr(17, "a"), line(18, "guard", "circuit_breaker", "closed", [], { detail: "closed again" }, "-"), end(19)];
+
+  it("is a wait node on the shift lane, not a stop", () => {
+    const g = buildGraph(paused);
+    expect(kinds(g.nodes)).toEqual(["start", "wait", "pr", "end"]);
+    expect(g.nodes[1]!.label).toBe("circuit breaker paused the shift: trip 1 of 3: 5 failures in a row");
+  });
+
+  it("is listed under what went wrong as a pause and never as an early stop", () => {
+    const data = computeReport({ date: DATE, records: paused, ledger: [] });
+    expect(data.stops).toEqual([]);
+    expect(data.wrong.find((w) => w.title === "The circuit breaker paused the run")?.items).toHaveLength(1);
+    expect(data.wrong.some((w) => w.title === "The run stopped early")).toBe(false);
+    expect(data.timeline.filter((e) => e.kind === "stop")).toEqual([]);
+  });
+});
 
 describe("merging consecutive similar events", () => {
   it("merges fixes into one node with a count and a time range, and keeps a rejection between them apart", () => {
