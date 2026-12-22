@@ -44,6 +44,19 @@ describe("GithubClient", () => {
     expect([...gh.repos]).toEqual([FORK]);
   });
 
+  it("closes without a comment and reopens, always on the fork", async () => {
+    const { gh, client } = make();
+    await client.ensureLabel();
+    await client.createPr({ base: "master", head: "b", title: "T", body: "B" });
+    await client.closeQuietly(1);
+    expect(gh.calls.at(-1)).toEqual(["pr", "close", "1", "--repo", FORK]);
+    expect(gh.prs[0]).toMatchObject({ state: "CLOSED", comments: [] });
+    await client.reopen(1);
+    expect(gh.calls.at(-1)).toEqual(["pr", "reopen", "1", "--repo", FORK]);
+    expect(gh.prs[0]!.state).toBe("OPEN");
+    expect([...gh.repos]).toEqual([FORK]);
+  });
+
   it("tolerates a label that appeared in the meantime, and reports other label errors", async () => {
     const calls: string[][] = [];
     const racing: GhRunner = async (args) => {

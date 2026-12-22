@@ -121,6 +121,16 @@ export class GithubClient {
     await this.run(["pr", "ready", String(number), "--repo", this.repo]);
   }
 
+  /** Closes a pull request without a comment (the first half of a close-and-reopen). */
+  async closeQuietly(number: number): Promise<void> {
+    await this.run(["pr", "close", String(number), "--repo", this.repo]);
+  }
+
+  /** Reopens a closed pull request: a PR event, which SonarQube Cloud analyses (it ignores ready-for-review). */
+  async reopen(number: number): Promise<void> {
+    await this.run(["pr", "reopen", String(number), "--repo", this.repo]);
+  }
+
   /** Closes a pull request with a comment; the remote branch is deleted by the caller with git. */
   async close(number: number, comment: string): Promise<void> {
     await this.run(["pr", "close", String(number), "--repo", this.repo, "--comment", comment]);
