@@ -3,6 +3,36 @@
   "targets": [
     {
       "priority": 1,
+      "repo": "Atharva2026/mathjs",
+      "upstream": "josdejong/mathjs",
+      "sonarProjectKey": "Atharva2026_mathjs",
+      "branch": "develop",
+      "install": "npm ci",
+      "test": "npm run test:src",
+      "lint": "npm run lint"
+    },
+    {
+      "priority": 2,
+      "repo": "Atharva2026/tabulator",
+      "upstream": "tabulator-tables/tabulator",
+      "sonarProjectKey": "Atharva2026_tabulator",
+      "branch": "master",
+      "install": "npm ci",
+      "test": "npm run test:unit",
+      "lint": "npx eslint src"
+    },
+    {
+      "priority": 3,
+      "repo": "Atharva2026/openlayers",
+      "upstream": "openlayers/openlayers",
+      "sonarProjectKey": "Atharva2026_openlayers",
+      "branch": "main",
+      "install": "npm ci",
+      "test": "npm run test-node",
+      "lint": "npm run lint"
+    },
+    {
+      "priority": 4,
       "repo": "Atharva2026/fabric.js",
       "upstream": "fabricjs/fabric.js",
       "sonarProjectKey": "Atharva2026_fabric.js",
@@ -12,7 +42,7 @@
       "lint": "pnpm run lint"
     },
     {
-      "priority": 2,
+      "priority": 5,
       "repo": "Atharva2026/transform",
       "upstream": "diplodoc-platform/transform",
       "sonarProjectKey": "Atharva2026_transform",
