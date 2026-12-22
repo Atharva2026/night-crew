@@ -8,7 +8,7 @@ import { RunLogger, type LogRecord } from "../src/log/run-logger.js";
 import { computeReport, fixSummary, formatDuration, groupId } from "../src/report/compute.js";
 import { buildMessage, postToDiscord, redact } from "../src/report/discord.js";
 import { loadGroups, loadNight, nextDay, readLog, selectNight } from "../src/report/load.js";
-import { escapeHtml, renderHtml, timelineSvg } from "../src/report/render-html.js";
+import { escapeHtml, renderHtml } from "../src/report/render-html.js";
 import { renderMarkdown } from "../src/report/render-md.js";
 import { reportLink, reportPaths, writeReport } from "../src/report/reporter.js";
 import { installSignalReporter, type SignalProcess } from "../src/report/signals.js";
@@ -105,7 +105,7 @@ describe("computeReport counts", () => {
     expect(data.usage).toEqual([]);
     expect(renderMarkdown(data, SKIPPED)).toContain("no records for this night");
     expect(renderHtml(data, SKIPPED)).toContain("no records for this night");
-    expect(timelineSvg(data)).toContain("no records");
+    expect(renderHtml(data, SKIPPED)).toContain("No records, so no graph.");
   });
 
   it("sums cost from tirion_run lines only, and splits fixes by worker and model", () => {
@@ -243,7 +243,8 @@ describe("the report leads with what went wrong", () => {
     expect(html.indexOf("The run stopped early")).toBeLessThan(html.indexOf("Crashes and resumes"));
     expect(html).toContain("<svg");
     expect(html).toContain(`<a href="${PR_A}">`);
-    for (const external of ["<script", "<link", " src=", "@import", "url(", "<iframe", "http://"]) expect(html).not.toContain(external);
+    for (const external of ["<link", " src=", "@import", "url(", "<iframe", "http://"]) expect(html).not.toContain(external);
+    expect(html.match(/<script/g)).toHaveLength(1);
     expect(html.match(/https?:\/\/[^"<\s)]*/g)?.every((u) => u.startsWith("https://github.com/") || u.startsWith("https://"))).toBe(true);
   });
 
