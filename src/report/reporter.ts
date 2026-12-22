@@ -27,6 +27,8 @@ export type ReporterOptions = {
   discord?: boolean;
   /** The playbook file, for the "Tonight vs last night" block. Without it the block compares counts only. */
   playbookPath?: string | undefined;
+  /** Names the report files `<stem>-report.md` and `.html` instead of `<date>-report.md` (the offline demo writes `demo-report.md`). */
+  stem?: string;
 };
 
 export type ReportResult = { markdown: string; html: string; data: ReportData; discord: DiscordStatus; message: string; comparison: Comparison };
@@ -68,7 +70,7 @@ export async function writeReport(options: ReporterOptions): Promise<ReportResul
       : await postToDiscord({ webhookUrl: options.webhookUrl, message, ...(options.fetch ? { fetch: options.fetch } : {}), secrets });
   const markdown = redact(renderMarkdown(data, discord, comparison), secrets);
   const html = redact(renderHtml(data, discord, comparison), secrets);
-  const paths = reportPaths(options.runsDir, options.date);
+  const paths = reportPaths(options.runsDir, options.stem ?? options.date);
   mkdirSync(options.runsDir, { recursive: true });
   writeFileSync(paths.markdown, markdown);
   writeFileSync(paths.html, html);

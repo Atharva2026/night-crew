@@ -10,7 +10,7 @@ import type { WorktreeManager } from "../git/worktrees.js";
 import type { LogEntry, RunLogger } from "../log/run-logger.js";
 import type { FetchLike } from "../sonar/client.js";
 import { StopSignal, type StopCheck } from "../state/guard.js";
-import { WORKER_FAILURE_PREFIX, type DiffStats, type FileGroupLedger, type GroupRecord } from "../state/ledger.js";
+import { WORKER_FAILURE_PREFIX, type DiffStats, type FileGroupLedger, type FixerStep, type GroupRecord } from "../state/ledger.js";
 import type { Playbook } from "../playbook/playbook.js";
 import { classifyFailure, detectQuestion, failureSummary, parseResult, parseTirionUsage, quotaWaitMs, type TirionUsage } from "../worker/answer.js";
 import { ollamaReachable } from "../worker/ollama.js";
@@ -62,6 +62,8 @@ export type FixerDeps = {
   disk?: { low(step: string): Promise<boolean> };
   /** The budget guard and circuit breaker: checked before each group, each worker attempt and each backoff. */
   guard?: StopCheck;
+  /** Called after each saved step of a group (and of a Verifier retry). The offline demo narrates and paces the steps with it. */
+  afterStep?: (step: FixerStep, record: GroupRecord, info: { retry: boolean }) => Promise<void> | void;
   /** Worker runs per group before it gives up on a worker failure (default 3). */
   maxAttempts?: number;
   /** Waits; tests inject one that records instead of sleeping. */
@@ -216,6 +218,7 @@ export class Fixer implements FixerService {
       // Killed between the commit and the state change: nothing to run again.
       ledger.transition(key, "verifying");
       this.log(target, record, { step: "committed", outcome: "resumed", detail: `commit ${record.commit ?? "?"} on ${record.branch ?? "?"}` });
+      await this.deps.afterStep?.("committed", record, { retry: false });
       return "verifying";
     }
     const path = worktrees.path(target, key);
@@ -225,7 +228,10 @@ export class Fixer implements FixerService {
     }
 
     const tree = await worktrees.create(target, record);
-    if (record.step === undefined) record = ledger.update(key, { step: "worktree_ready", branch: tree.branch });
+    if (record.step === undefined) {
+      record = ledger.update(key, { step: "worktree_ready", branch: tree.branch });
+      await this.deps.afterStep?.("worktree_ready", record, { retry: false });
+    }
 
     if (record.step !== "tirion_done") {
       const attempt = await this.runWorker(target, record, tree.path);
@@ -249,6 +255,7 @@ export class Fixer implements FixerService {
         model: attempt.spec.model,
         ...this.usageFields(attempt.usage),
       });
+      await this.deps.afterStep?.("tirion_done", record, { retry: false });
     }
     return this.evaluate(target, record, tree.path);
   }
@@ -298,6 +305,7 @@ export class Fixer implements FixerService {
       detail: `${commit.slice(0, 12)} on ${saved.branch ?? "?"}: ${message}`,
       ...(saved.worker === undefined ? {} : { worker: saved.worker.id, model: saved.worker.model }),
     });
+    await this.deps.afterStep?.("committed", saved, { retry: false });
     return "verifying";
   }
 
@@ -344,6 +352,7 @@ export class Fixer implements FixerService {
         usage: attempt.usage,
       });
       this.log(target, record, { step: "retry_run", outcome: attempt.answer.result, detail: attempt.answer.explanation, worker: attempt.spec.id, model: attempt.spec.model, ...this.usageFields(attempt.usage) });
+      await this.deps.afterStep?.("tirion_done", record, { retry: true });
     }
     const answer = record.retry?.answer;
     if (answer === undefined || answer.result !== "fixed") {
@@ -369,6 +378,7 @@ export class Fixer implements FixerService {
       detail: `retry ${record.retries ?? 1}: amended to ${commit.slice(0, 12)} on ${record.branch ?? "?"}`,
       ...(record.worker === undefined ? {} : { worker: record.worker.id, model: record.worker.model }),
     });
+    await this.deps.afterStep?.("committed", record, { retry: true });
     return { ok: true };
   }
 

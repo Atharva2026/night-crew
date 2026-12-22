@@ -1,6 +1,7 @@
 import { basename } from "node:path";
-import type { NumstatEntry } from "../agents/fixer.js";
+import { parseNumstat, type NumstatEntry } from "../agents/fixer.js";
 import type { Rules } from "../config/rules.js";
+import { GitError, type GitRunner } from "../git/runner.js";
 import type { GroupRecord } from "../state/ledger.js";
 import { isScriptFile, signatureChanges, SignatureScanError } from "./signatures.js";
 
@@ -139,4 +140,39 @@ async function apiProblems(input: DiffCheckInput): Promise<string[]> {
 /** Every reason the Fixer's commit is not acceptable. Empty means the diff passes. */
 export async function checkDiff(input: DiffCheckInput): Promise<string[]> {
   return [...fileProblems(input), ...commitProblems(input), ...(await apiProblems(input))];
+}
+
+/**
+ * Reads the group's worktree with git and runs `checkDiff` on it: HEAD is the recorded commit, nothing is uncommitted,
+ * and the one commit on top of `base` (for example `origin/main`) passes every file, caps, commit and signature check.
+ */
+export async function gitDiffProblems(input: { git: GitRunner; rules: DiffCheckInput["rules"]; base: string; record: GroupRecord; path: string; identity: Identity }): Promise<string[]> {
+  const { git, rules, base, record, path } = input;
+  const cwd = { cwd: path };
+  const problems: string[] = [];
+  const head = (await git(["rev-parse", "HEAD"], cwd)).trim();
+  if (head !== record.commit) problems.push(`the worktree is at ${head.slice(0, 12)}, not at the recorded commit ${record.commit?.slice(0, 12)}`);
+  if ((await git(["status", "--porcelain"], cwd)).trim() !== "") problems.push("the worktree has uncommitted changes");
+  const numstat = parseNumstat(await git(["-c", "core.quotepath=off", "diff", "--numstat", "--no-renames", `${base}...HEAD`], cwd));
+  const count = Number((await git(["rev-list", "--count", `${base}..HEAD`], cwd)).trim());
+  const [authorName = "", authorEmail = "", committerName = "", committerEmail = "", ...message] = (await git(["log", "-1", "--format=%an%x1f%ae%x1f%cn%x1f%ce%x1f%B", "HEAD"], cwd)).split("\u001F");
+  const read = async (side: "base" | "head", file: string): Promise<string | undefined> => {
+    try {
+      return await git(["show", `${side === "base" ? base : "HEAD"}:${file}`], cwd);
+    } catch (error) {
+      if (error instanceof GitError) return undefined;
+      throw error;
+    }
+  };
+  problems.push(
+    ...(await checkDiff({
+      record,
+      rules,
+      numstat,
+      commit: { count, message: message.join("\u001F").trim(), author: { name: authorName, email: authorEmail }, committer: { name: committerName, email: committerEmail } },
+      identity: input.identity,
+      readFile: read,
+    })),
+  );
+  return problems;
 }

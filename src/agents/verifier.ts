@@ -15,11 +15,11 @@ import { judgeAnalysis, type PrAnalysis, type SonarPrClient } from "../sonar/pr.
 import type { CommandReport, FileGroupLedger, GroupRecord, SonarVerdict, VerifyProgress } from "../state/ledger.js";
 import { BaselineStore, type Baseline } from "../verify/baseline.js";
 import { commandEnv, commandPath, type CommandResult, type CommandRunner } from "../verify/commands.js";
-import { checkDiff } from "../verify/diff-check.js";
+import { gitDiffProblems } from "../verify/diff-check.js";
 import { InfraError, isTransientNetworkText } from "../verify/network.js";
 import { buildPrBody } from "../verify/pr-body.js";
 import { lintProblems, newItems, parseCounts, parseFailingTests, tailOf } from "../verify/test-output.js";
-import { parseNumstat, PreflightError, type RetryResult } from "./fixer.js";
+import { PreflightError, type RetryResult } from "./fixer.js";
 
 export const VERIFIER_TOOL_NAME = "verifier_verify_groups";
 
@@ -333,34 +333,7 @@ export class Verifier implements VerifierService {
 
   private async diffProblems(target: Target, record: GroupRecord, path: string): Promise<string[]> {
     const { git, rules } = this.deps;
-    const cwd = { cwd: path };
-    const base = `origin/${target.branch}`;
-    const problems: string[] = [];
-    const head = (await git(["rev-parse", "HEAD"], cwd)).trim();
-    if (head !== record.commit) problems.push(`the worktree is at ${head.slice(0, 12)}, not at the recorded commit ${record.commit?.slice(0, 12)}`);
-    if ((await git(["status", "--porcelain"], cwd)).trim() !== "") problems.push("the worktree has uncommitted changes");
-    const numstat = parseNumstat(await git(["-c", "core.quotepath=off", "diff", "--numstat", "--no-renames", `${base}...HEAD`], cwd));
-    const count = Number((await git(["rev-list", "--count", `${base}..HEAD`], cwd)).trim());
-    const [authorName = "", authorEmail = "", committerName = "", committerEmail = "", ...message] = (await git(["log", "-1", "--format=%an%x1f%ae%x1f%cn%x1f%ce%x1f%B", "HEAD"], cwd)).split("\u001F");
-    const read = async (side: "base" | "head", file: string): Promise<string | undefined> => {
-      try {
-        return await git(["show", `${side === "base" ? base : "HEAD"}:${file}`], cwd);
-      } catch (error) {
-        if (error instanceof GitError) return undefined;
-        throw error;
-      }
-    };
-    problems.push(
-      ...(await checkDiff({
-        record,
-        rules,
-        numstat,
-        commit: { count, message: message.join("\u001F").trim(), author: { name: authorName, email: authorEmail }, committer: { name: committerName, email: committerEmail } },
-        identity: await this.identity(target),
-        readFile: read,
-      })),
-    );
-    return problems;
+    return gitDiffProblems({ git, rules, base: `origin/${target.branch}`, record, path, identity: await this.identity(target) });
   }
 
   // ---- commands -------------------------------------------------------------------------------
