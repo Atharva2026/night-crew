@@ -40,15 +40,37 @@ export function startDate(record: LogRecord): string | undefined {
   return /date=(\d{4}-\d{2}-\d{2})/.exec(record.detail ?? "")?.[1];
 }
 
+function takeWhile(records: readonly LogRecord[], keep: (r: LogRecord) => boolean): LogRecord[] {
+  const end = records.findIndex((r) => !keep(r));
+  return records.slice(0, end === -1 ? records.length : end);
+}
+
+/**
+ * The part of the next day's file that can still belong to the night of `date`. Older logs were named by the clock,
+ * so a night that ran past midnight UTC continued in the next day's file. Today a night writes only to its own file,
+ * so that file can also hold a night dated the next day that started the evening before; it is not this night's.
+ * What continues this night: the next file up to another night's start (`selectNight` cuts there) and, once this
+ * night has ended, only its trailing report lines and a restart of the same night (a `shift_start` of `date`).
+ */
+function continuation(night: readonly LogRecord[], tomorrow: readonly LogRecord[], date: string): readonly LogRecord[] {
+  const lead = tomorrow;
+  const marks = night.filter((r) => r.agent === SHIFT_AGENT && (r.step === "shift_start" || r.step === "shift_end"));
+  if (marks.length === 0 || marks[marks.length - 1]!.step !== "shift_end") return lead;
+  const reports = takeWhile(lead, (r) => r.agent === "reporter");
+  const next = lead[reports.length];
+  return next !== undefined && startDate(next) === date ? lead : reports;
+}
+
 /**
  * The records of the night of `date`: from its first `shift_start` in `runs/<date>.jsonl` (and the next day's file,
- * when the shift ran past midnight) up to the start of another night. A log without start markers (older runs) is
- * read whole.
+ * when an older log split the night at midnight) up to the start of another night. A log without start markers
+ * (older runs) is read whole.
  */
 export function selectNight(today: readonly LogRecord[], tomorrow: readonly LogRecord[], date: string): LogRecord[] {
   const first = today.findIndex((r) => startDate(r) === date);
   if (first === -1) return [...today];
-  const rest = [...today.slice(first), ...tomorrow];
+  const mine = today.slice(first);
+  const rest = [...mine, ...continuation(mine, tomorrow, date)];
   const night: LogRecord[] = [];
   for (const [index, record] of rest.entries()) {
     const started = startDate(record);
@@ -61,7 +83,10 @@ export function selectNight(today: readonly LogRecord[], tomorrow: readonly LogR
 export function loadNight(runsDir: string, date: string): { records: LogRecord[]; unreadable: number } {
   const today = readLog(join(runsDir, `${date}.jsonl`));
   const tomorrow = readLog(join(runsDir, `${nextDay(date)}.jsonl`));
-  return { records: selectNight(today.records, tomorrow.records, date), unreadable: today.unreadable + tomorrow.unreadable };
+  const records = selectNight(today.records, tomorrow.records, date);
+  // The next day's torn lines count only when that file continues this night.
+  const usesTomorrow = records.some((r) => tomorrow.records.includes(r));
+  return { records, unreadable: today.unreadable + (usesTomorrow ? tomorrow.unreadable : 0) };
 }
 
 /** The ledger's groups, read without touching the file (a corrupt or missing ledger is an empty one). */

@@ -28,7 +28,7 @@ targets.json (priority order) --> shift loop (src/shift.ts)
           state/tool-journal.json    |  durable tool journal: finished tool steps replay, not re-run
           state/groups.json          |  group ledger: queued | fixing | verifying | pr_open | rejected | gave_up | skipped
           state/health-<date>.json   |  consecutive failures per target
-          runs/<date>.log + .jsonl   |  one line per step: time, agent, target, issue keys, step, outcome, duration, cost
+          runs/<date>.log + .jsonl   |  one line per step: time, agent, target, issue keys, step, outcome, duration, cost (<date> is the night's date, whatever the clock says)
 ```
 
 - **Target rotation.** Targets run in priority order. The crew moves on when a target's safe queue is empty (or a pass makes no progress, which is always so for the stub). Two failures in a row mark a target unhealthy; it is skipped and retried once at the end of the shift.

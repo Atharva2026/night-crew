@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import { loadConfig, readEnvFile, type EnvMap } from "./config/env.js";
+import { loadConfig, readEnvFile, type Config, type EnvMap } from "./config/env.js";
 import { activeNightDate } from "./state/night.js";
 import { loadRules } from "./config/rules.js";
 import { loadTargets } from "./config/targets.js";
@@ -136,12 +136,15 @@ export async function runCli(argv: string[], options: CliOptions = {}): Promise<
     const selected = args.target === undefined ? targets : targets.filter((t) => t.repo === args.target);
     if (selected.length === 0) throw new Error(`no target named ${args.target} in ${config.targetsFile}`);
     const now = options.now ?? (() => new Date());
-    const logger = new RunLogger(config.runsDir, now);
     const dry = args.dryRun || options.dryRun === true;
     const night = !fixOne && !dry;
-    // A restart without --date continues the night that is still running (its date is the one it began on, even past midnight).
-    const resumable = night && args.date === undefined ? activeNightDate(config.stateDir, (options.shift?.now ?? (() => now().getTime()))(), config.maxWallClockMs) : undefined;
-    const day = args.date ?? resumable ?? now().toISOString().slice(0, 10);
+    // Only an unattended night continues a running one; fix-one and dry runs take --date or today's UTC date.
+    const day = resolveNightDate(args.date, night, config, options);
+    // The log files are named by the night's date, not by the clock of each line, so a night dated tomorrow that starts
+    // this evening, or one that runs past midnight UTC, never writes into another night's runs/<date>.jsonl.
+    // fix-one and dry runs use the same rule (their own `day`): they leave the files of the clock's day alone, and
+    // the report that follows a fix-one reads the very file it wrote to.
+    const logger = new RunLogger(config.runsDir, now, day);
     // A finished pass of one date is reused by design; every manual fix-one run is its own pass.
     const date = fixOne ? `${day}-fix-one-${now().getTime()}` : day;
     const control: ShiftControl = {};
@@ -183,14 +186,26 @@ export async function runCli(argv: string[], options: CliOptions = {}): Promise<
   }
 }
 
+/**
+ * The date of the night this invocation works on: `--date`, else the night that is still running (a restart without
+ * --date continues it; its date is the one it began on, even past midnight UTC), else today's UTC date.
+ */
+function resolveNightDate(date: string | undefined, resume: boolean, config: Config, options: CliOptions): string {
+  if (date !== undefined) return date;
+  const now = options.now ?? (() => new Date());
+  const resumable = resume ? activeNightDate(config.stateDir, (options.shift?.now ?? (() => now().getTime()))(), config.maxWallClockMs) : undefined;
+  return resumable ?? now().toISOString().slice(0, 10);
+}
+
 /** `night-crew report`: rebuilds the night's report files from the log and the ledger, and posts the Discord message. */
 async function runReport(args: CliArgs, options: CliOptions, io: CliIo, cwd: string): Promise<number> {
   if (args.target !== undefined || args.limit !== undefined || args.dryRun || args.maxHours !== undefined) throw new Error("report only takes --date and --no-discord");
   const env = options.env ?? { ...readEnvFile(join(cwd, ".env")), ...process.env };
   const config = loadConfig(env, cwd);
   const now = options.now ?? (() => new Date());
-  const date = args.date ?? now().toISOString().slice(0, 10);
-  const logger = new RunLogger(config.runsDir, now);
+  // Without --date the report is of the night still running (it may have begun the day before), else of today.
+  const date = resolveNightDate(args.date, true, config, options);
+  const logger = new RunLogger(config.runsDir, now, date);
   const result = await writeReport({
     date,
     runsDir: config.runsDir,

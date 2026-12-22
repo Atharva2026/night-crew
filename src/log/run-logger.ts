@@ -25,13 +25,21 @@ type OptionalField = "detail" | "worker" | "model" | "tokensIn" | "tokensOut" | 
 
 export type LogRecord = Required<Omit<LogEntry, OptionalField>> & { time: string } & Pick<LogEntry, OptionalField>;
 
-/** Writes every step to runs/<date>.log (human) and runs/<date>.jsonl (machine). */
+/**
+ * Writes every step to runs/<date>.log (human) and runs/<date>.jsonl (machine).
+ *
+ * `<date>` is the UTC day of the clock at each line, unless `night` fixes it: a night is named by its own date
+ * (`--date`), which can differ from the clock (a night dated tomorrow that starts this evening) and runs past
+ * midnight, so with `night` every line goes to runs/<night>.log and .jsonl. The record's `time` is always the real clock.
+ */
 export class RunLogger {
   private readonly listeners = new Set<(record: LogRecord) => void>();
 
   constructor(
     private readonly dir: string,
     private readonly now: () => Date = () => new Date(),
+    /** The night's date (YYYY-MM-DD) that names the files. Unset: the UTC day of each line. */
+    private readonly night?: string,
   ) {
     mkdirSync(dir, { recursive: true });
   }
@@ -54,7 +62,7 @@ export class RunLogger {
       ...(entry.tokensOut === undefined ? {} : { tokensOut: entry.tokensOut }),
       ...(entry.openIssues === undefined ? {} : { openIssues: entry.openIssues }),
     };
-    const base = join(this.dir, at.toISOString().slice(0, 10));
+    const base = join(this.dir, this.night ?? at.toISOString().slice(0, 10));
     appendFileSync(`${base}.log`, `${formatLine(record)}\n`);
     appendFileSync(`${base}.jsonl`, `${JSON.stringify(record)}\n`);
     for (const listener of this.listeners) listener(record);
