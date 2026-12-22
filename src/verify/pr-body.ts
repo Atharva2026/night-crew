@@ -49,6 +49,8 @@ export function buildPrBody(input: PrBodyInput): string {
   const text = group.answer?.text?.trim();
   if (text) lines.push("", "<details><summary>Answer</summary>", "", text.slice(-2500), "", "</details>");
   lines.push("", "## Verification", "", commandLine("Tests", input.tests), commandLine("Lint", input.lint));
+  const warnings = input.lint !== undefined && input.lint.exitCode === 0 && !input.lint.timedOut ? input.lint.newProblems : [];
+  if (warnings.length > 0) lines.push(`- New lint warnings (not blocking): ${warnings.length}`, ...warnings.slice(0, 10).map((w) => `  - \`${w}\``));
   if (group.diff !== undefined) lines.push(`- Diff: ${group.diff.files.length} file(s), ${group.diff.lines} changed line(s)`);
   if (input.sonar === undefined) {
     lines.push("- SonarQube quality gate: analysis pending");

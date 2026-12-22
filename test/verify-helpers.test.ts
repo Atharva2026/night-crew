@@ -7,7 +7,7 @@ import { commandEnv, commandPath, createCommandRunner, programOf } from "../src/
 import { attributionIn, checkDiff, isConfigFile, isDeniedPath, subjectProblem, type DiffCheckInput } from "../src/verify/diff-check.js";
 import { InfraError, isTransientNetworkText } from "../src/verify/network.js";
 import { buildPrBody, issueLink, pullRequestLink } from "../src/verify/pr-body.js";
-import { describeCounts, lintProblems, newItems, parseCounts, parseFailingTests, stripAnsi, tailOf } from "../src/verify/test-output.js";
+import { describeCounts, lintProblems, newItems, normalizeLintProblems, normalizeLintText, parseCounts, parseFailingTests, stripAnsi, tailOf } from "../src/verify/test-output.js";
 import { rules } from "./helpers.js";
 
 const ME = { name: "Ada", email: "ada@example.com" };
@@ -121,6 +121,51 @@ describe("test output", () => {
     const out = ["/repo/src/a.ts", "  12:5  error  Unexpected thing  no-thing", "  30:1  warning  Meh  meh", "", "✖ 2 problems (1 error, 1 warning)"].join("\n");
     expect(lintProblems(out)).toEqual(["/repo/src/a.ts # error Unexpected thing no-thing", "/repo/src/a.ts # warning Meh meh"]);
     expect(lintProblems("src/b.ts:3:4 error bad\nsrc/b.ts:9:1 error bad")).toEqual(["src/b.ts:# error bad", "src/b.ts:# error bad"]);
+  });
+
+  describe("lint noise", () => {
+    const warning = (root: string, cache: number) =>
+      [
+        `(node:12345) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file://${root}/oxlint.config.ts?cache=${cache} is not specified and it doesn't parse as CommonJS.`,
+        "Reparsing as ES module because module syntax was detected. This incurs a performance overhead.",
+        `To eliminate this warning, add "type": "module" to ${root}/package.json.`,
+        "(Use `node --trace-warnings ...` to show where the warning was created)",
+      ].join("\n");
+    const finding = (root: string, extra = "") => `${root}/src/a.ts\n  1:1  warning  Old problem  old-rule\n${extra}\n✖ 1 problem (0 errors, 1 warning)\n`;
+    const baseRoot = "/Users/x/worktrees/Atharva2026_fabric.js/_baseline";
+    const fixRoot = "/Users/x/worktrees/Atharva2026_fabric.js/ab12cd34";
+
+    it("drops Node runtime warnings and their follow-up lines", () => {
+      expect(lintProblems(warning(baseRoot, 1797902778584))).toEqual([]);
+    });
+
+    it("finds no new problems when nothing changed, whatever the root and the cache number", () => {
+      const before = lintProblems(`${warning(baseRoot, 1797902778584)}\n${finding(baseRoot)}`, baseRoot);
+      const after = lintProblems(`${warning(fixRoot, 1797902999999)}\n${finding(fixRoot)}`, fixRoot);
+      expect(before).toEqual(["<root>/src/a.ts # warning Old problem old-rule"]);
+      expect(newItems(before, after)).toEqual([]);
+    });
+
+    it("counts a real new warning", () => {
+      const before = lintProblems(finding(baseRoot), baseRoot);
+      const after = lintProblems(`${warning(fixRoot, 5)}\n${finding(fixRoot, "  9:9  warning  Fresh  new-rule")}`, fixRoot);
+      expect(newItems(before, after)).toEqual(["<root>/src/a.ts # warning Fresh new-rule"]);
+    });
+
+    it("normalises an old baseline that kept the noise", () => {
+      const old = [
+        `(node:#) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file://${baseRoot}/oxlint.config.ts?cache=1 is not specified.`,
+        `To eliminate this warning, add "type": "module" to ${baseRoot}/package.json.`,
+        "(Use `node --trace-warnings ...` to show where the warning was created)",
+        `${baseRoot}/src/a.ts # warning Old problem old-rule`,
+      ];
+      expect(normalizeLintProblems(old, baseRoot)).toEqual(["<root>/src/a.ts # warning Old problem old-rule"]);
+      expect(normalizeLintProblems(["<root>/x # error y"], `${baseRoot}/`)).toEqual(["<root>/x # error y"]);
+    });
+
+    it("strips cache-busters and leaves other query strings alone", () => {
+      expect(normalizeLintText("a.ts?cache=123 b.ts?cache=45?cache=6 c.ts?x=1 d.ts?cache=")).toBe("a.ts b.ts c.ts?x=1 d.ts");
+    });
   });
 
   it("newItems compares as multisets", () => {

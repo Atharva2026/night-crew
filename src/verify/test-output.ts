@@ -114,11 +114,55 @@ function isLintSummary(line: string): boolean {
   return line.startsWith("✖") || line.startsWith("Found ") || /^\d+ (?:problems?|errors?|warnings?)\b/.test(line);
 }
 
-/** The problem lines of a lint run (anything naming an error or a warning), without line numbers, each prefixed by its file header. */
-export function lintProblems(output: string): string[] {
+const ROOT_TOKEN = "<root>";
+const CACHE_MARK = "?cache=";
+
+/** Node's runtime warning (`(node:123) [CODE] Warning: ...`) and the two lines that follow it: not lint findings. */
+function isNodeWarningLine(text: string): boolean {
+  return (text.includes("(node:") && text.includes("Warning:")) || text.includes("To eliminate this warning") || text.includes("(Use `node --");
+}
+
+/** Removes every `?cache=<digits>` suffix (a cache-buster that differs on every run) with a linear scan. */
+function stripCacheBusters(text: string): string {
+  let out = "";
+  let from = 0;
+  for (let at = text.indexOf(CACHE_MARK); at !== -1; at = text.indexOf(CACHE_MARK, from)) {
+    let end = at + CACHE_MARK.length;
+    while (end < text.length && text[end]! >= "0" && text[end]! <= "9") end++;
+    out += text.slice(from, at);
+    from = end;
+  }
+  return out + text.slice(from);
+}
+
+/**
+ * Makes a lint line comparable between two checkouts: the directory the lint ran in (and its `file://` form)
+ * becomes `<root>` and cache-busters are dropped. Safe to apply twice.
+ */
+export function normalizeLintText(text: string, root?: string): string {
+  let out = text;
+  let base = root ?? "";
+  while (base.endsWith("/")) base = base.slice(0, -1);
+  if (base !== "") out = out.replaceAll(`file://${base}`, ROOT_TOKEN).replaceAll(base, ROOT_TOKEN);
+  return stripCacheBusters(out);
+}
+
+/** Problems recorded by an earlier version (which kept runtime warnings and absolute paths), brought to the current form. */
+export function normalizeLintProblems(problems: readonly string[], root?: string): string[] {
+  return problems.filter((p) => !isNodeWarningLine(p)).map((p) => normalizeLintText(p, root));
+}
+
+/**
+ * The problem lines of a lint run (anything naming an error or a warning), without line numbers, each prefixed by its
+ * file header. Node runtime warnings are not findings and are dropped; `root`, the directory the lint ran in, and
+ * cache-busters are normalised so two runs in different worktrees compare equal.
+ */
+export function lintProblems(output: string, root?: string): string[] {
   const problems: string[] = [];
   let file = "";
-  for (const raw of stripAnsi(output).split("\n")) {
+  for (const rawLine of stripAnsi(output).split("\n")) {
+    if (isNodeWarningLine(rawLine)) continue;
+    const raw = normalizeLintText(rawLine, root);
     const line = raw.trimEnd();
     if (line.trim() === "") continue;
     if (isFileHeader(line.trim()) && !/\b(?:error|warning)\b/i.test(line)) {

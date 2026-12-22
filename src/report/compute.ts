@@ -287,6 +287,7 @@ function wrongSections(args: {
   gaveUp: { target: string; keys: number; reason: string }[];
   errors: string[];
   unfinished: string[];
+  lintWarnings: string[];
   waits: { usage: string[]; fallbacks: FallbackPeriod[]; modelMs: number; networkMs: number; sonarMs: number; networkWaits: number };
   unreadable: number;
 }): Section[] {
@@ -319,6 +320,7 @@ function wrongSections(args: {
     "Gave up",
     args.gaveUp.map((g) => `${g.target}: ${g.keys} issue(s): ${short(g.reason, 700)}`),
   );
+  push("New lint warnings (not blocking)", args.lintWarnings);
   push("Left unfinished (they resume on the next start)", args.unfinished);
   const w = args.waits;
   const waitItems = [
@@ -347,6 +349,7 @@ export function computeReport(input: { date: string; records: readonly LogRecord
   const rejections: Rejection[] = [];
   const errors: string[] = [];
   const usage: string[] = [];
+  const lintWarnings: string[] = [];
   let modelMs = 0;
   let networkMs = 0;
   let sonarMs = 0;
@@ -356,6 +359,7 @@ export function computeReport(input: { date: string; records: readonly LogRecord
     if (by !== undefined && GROUP_AGENTS.has(r.agent) && (r.outcome === "failed" || (r.step === "diff_check" && r.outcome === "rejected"))) {
       rejections.push({ time: r.time, target: r.target, by, reason: short(r.detail, 700), keys: r.issueKeys.length });
     }
+    if (r.step === "lint_warnings" && r.agent === "verifier") lintWarnings.push(`${clock(r.time)} ${r.target}: ${short(r.detail, 700)}`);
     if (r.step === "tirion_run" && r.outcome === "waiting_for_model") usage.push(`${clock(r.time)} ${short(r.detail, 160)}`);
     if (r.step === "model_wait") modelMs += r.durationMs;
     if (r.step === "network_wait") {
@@ -421,7 +425,7 @@ export function computeReport(input: { date: string; records: readonly LogRecord
     records: records.length,
     unreadable: input.unreadable ?? 0,
     stops,
-    wrong: wrongSections({ stops, crashList, rejections, skipped, needsYou, gaveUp, errors, unfinished, waits: { usage, fallbacks, modelMs, networkMs, sonarMs, networkWaits }, unreadable: input.unreadable ?? 0 }),
+    wrong: wrongSections({ stops, crashList, rejections, skipped, needsYou, gaveUp, errors, unfinished, lintWarnings, waits: { usage, fallbacks, modelMs, networkMs, sonarMs, networkWaits }, unreadable: input.unreadable ?? 0 }),
     counts,
     sonar: sonarRows(records, list),
     prs,

@@ -261,6 +261,51 @@ describe("Verifier: tests and lint against the baseline", () => {
     expect(await same.verifier.run(FABRIC.repo)).toMatchObject({ prOpen: 1 });
   });
 
+  describe("lint noise", () => {
+    const noise = (root: string, cache: number) =>
+      `(node:1) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file://${root}/oxlint.config.ts?cache=${cache} is not specified.\nTo eliminate this warning, add "type": "module" to ${root}/package.json.\n(Use \`node --trace-warnings ...\` to show where the warning was created)\n`;
+    const lint = (root: string, cache: number, extra = "") => `${noise(root, cache)}${root}/src/a.ts\n  1:1  warning  Old problem  old-rule\n${extra}`;
+    const rootOf = (cwd: string) => cwd;
+
+    it("finds no new warnings when only the root and the cache number differ", async () => {
+      const h = verifierHarness({ commands: ({ kind, request }) => (kind === "lint" ? ok(lint(rootOf(request.cwd), request.cwd.endsWith("_baseline") ? 111 : 222)) : undefined) });
+      h.passing(1);
+      expect(await h.verifier.run(FABRIC.repo)).toMatchObject({ prOpen: 1 });
+      expect(h.group().verify?.lint?.newProblems).toEqual([]);
+      expect(h.rows().find((r) => r.step === "lint" && r.agent === "verifier")?.detail).toContain("lint ok: exit 0, 0 new warning(s) (not blocking)");
+      expect(h.steps().some((s) => s.includes("lint_warnings"))).toBe(false);
+    });
+
+    it("lists a real new warning as not blocking when lint exits 0, and says so in the PR body", async () => {
+      const h = verifierHarness({ commands: ({ kind, request, baseline }) => (kind === "lint" ? ok(lint(rootOf(request.cwd), baseline ? 1 : 2, baseline ? "" : "  9:9  warning  Fresh  new-rule\n")) : undefined) });
+      h.passing(1);
+      expect(await h.verifier.run(FABRIC.repo)).toMatchObject({ prOpen: 1 });
+      expect(h.group().verify?.lint).toMatchObject({ ok: true, newProblems: ["<root>/src/a.ts # warning Fresh new-rule"] });
+      expect(h.rows().find((r) => r.step === "lint" && r.agent === "verifier")?.detail).toContain("lint ok: exit 0, 1 new warning(s) (not blocking)");
+      expect(h.rows().find((r) => r.step === "lint_warnings")?.detail).toContain("Fresh");
+      expect(h.gh.prs.at(-1)?.body ?? "").toContain("New lint warnings (not blocking): 1");
+    });
+
+    it("compares an old baseline that kept the noise and its absolute paths", async () => {
+      const h = verifierHarness({ commands: ({ kind, request }) => (kind === "lint" ? ok(lint(request.cwd, 3)) : undefined) });
+      const baseRoot = h.deps.worktrees.path(FABRIC, "_baseline");
+      const noisy = [`(node:#) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file://${baseRoot}/oxlint.config.ts?cache=9 is not specified.`, "To eliminate this warning, add \"type\": \"module\" to x.", `${baseRoot}/src/a.ts # warning Old problem old-rule`];
+      h.deps.baselines.put(FABRIC.repo, { day: "2026-12-21", sha: "abc", installOk: true, testExit: 0, testTimedOut: false, testFailures: [], lintExit: 0, lintProblems: noisy, recordedAt: "2026-12-21T00:00:00Z" });
+      h.passing(1);
+      await h.verifier.run(FABRIC.repo);
+      expect(h.group().verify?.lint?.newProblems).toEqual([]);
+    });
+
+    it("still decides pass or fail by the exit code", async () => {
+      const h = verifierHarness({ commands: ({ kind, request, baseline }) => (kind === "lint" ? (baseline ? ok(lint(request.cwd, 1)) : bad(lint(request.cwd, 2, "  9:9  warning  Fresh  new-rule\n"))) : undefined), worker: () => FIXED });
+      h.passing(1);
+      await h.verifier.run(FABRIC.repo);
+      expect(h.workerRuns[0]!.prompt).toContain("The lint command `pnpm run lint` failed (exit 1)");
+      expect(h.workerRuns[0]!.prompt).toContain("Fresh");
+      expect(h.group().state).toBe("gave_up");
+    });
+  });
+
   it("fails a command that times out with the fix", async () => {
     const h = verifierHarness({ commands: ({ kind, baseline }) => (kind === "test" && !baseline ? bad("", { exitCode: 137, timedOut: true }) : undefined), worker: () => FIXED });
     await h.verifier.run(FABRIC.repo);

@@ -166,6 +166,14 @@ describe("computeReport counts", () => {
     expect(data.wrong[0]!.items).toHaveLength(4);
   });
 
+  it("lists new lint warnings that did not block", () => {
+    const records = [line(0, "verifier", "lint_warnings", "not_blocking", ["u1"], { detail: "1 new lint warning(s) (not blocking): <root>/src/a.ts # warning Fresh new-rule" }, TARGET)];
+    const data = computeReport({ date: DATE, records, ledger: [] });
+    expect(data.wrong.map((s) => s.title)).toEqual(["New lint warnings (not blocking)"]);
+    expect(data.wrong[0]!.items[0]).toContain("Fresh new-rule");
+    expect(data.counts.regressions).toBe(0);
+  });
+
   it("formats durations", () => {
     expect(formatDuration(5_000)).toBe("5s");
     expect(formatDuration(125_000)).toBe("2m 05s");

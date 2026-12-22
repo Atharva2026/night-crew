@@ -18,7 +18,7 @@ import { commandEnv, commandPath, type CommandResult, type CommandRunner } from 
 import { checkDiff } from "../verify/diff-check.js";
 import { InfraError, isTransientNetworkText } from "../verify/network.js";
 import { buildPrBody } from "../verify/pr-body.js";
-import { lintProblems, newItems, parseCounts, parseFailingTests, tailOf } from "../verify/test-output.js";
+import { lintProblems, newItems, normalizeLintProblems, parseCounts, parseFailingTests, tailOf } from "../verify/test-output.js";
 import { parseNumstat, PreflightError, type RetryResult } from "./fixer.js";
 
 export const VERIFIER_TOOL_NAME = "verifier_verify_groups";
@@ -442,7 +442,7 @@ export class Verifier implements VerifierService {
       testTimedOut: tests.timedOut,
       testFailures: parseFailingTests(tests.output),
       lintExit: lint.timedOut ? -1 : lint.exitCode,
-      lintProblems: lintProblems(lint.output),
+      lintProblems: lintProblems(lint.output, path),
     };
   }
 
@@ -483,7 +483,9 @@ export class Verifier implements VerifierService {
 
   private async runLint(target: Target, ctx: LogContext, path: string, baseline: Baseline): Promise<CommandReport> {
     const result = await this.exec(target, path, target.lint);
-    const fresh = newItems(baseline.lintProblems, lintProblems(result.output));
+    // Baselines recorded before the normalisation hold runtime warnings and the baseline checkout's absolute paths.
+    const known = normalizeLintProblems(baseline.lintProblems, this.deps.worktrees.path(target, BASELINE_KEY));
+    const fresh = newItems(known, lintProblems(result.output, path));
     const passed = result.exitCode === 0 && !result.timedOut;
     const unidentified = !passed && fresh.length === 0 && baseline.lintExit === 0;
     const ok = passed || (!result.timedOut && fresh.length === 0 && baseline.lintExit !== 0);
@@ -494,7 +496,11 @@ export class Verifier implements VerifierService {
         : `The lint command \`${target.lint}\` failed (exit ${result.exitCode}) with the fix${unidentified ? "" : `; new problems:\n- ${fresh.slice(0, 20).join("\n- ")}`}\n\nLint output (end):\n${tailOf(result.output)}`;
     }
     const why = ok ? "" : `${result.timedOut ? " (timed out)" : ""}${fresh.length > 0 ? `; new: ${fresh.slice(0, 5).join(" | ")}` : ""}`.slice(0, 700);
-    this.log(target, ctx, { step: "lint", outcome: ok ? "ok" : "failed", durationMs: result.durationMs, detail: `${target.lint}: exit ${result.exitCode}, ${fresh.length} new problem(s)${why}` });
+    const detail = passed ? `${target.lint}: lint ok: exit 0, ${fresh.length} new warning(s) (not blocking)${fresh.length === 0 ? "" : `: ${fresh.slice(0, 5).join(" | ")}`.slice(0, 700)}` : `${target.lint}: exit ${result.exitCode}, ${fresh.length} new problem(s)${why}`;
+    this.log(target, ctx, { step: "lint", outcome: ok ? "ok" : "failed", durationMs: result.durationMs, detail });
+    if (passed && fresh.length > 0) {
+      this.log(target, ctx, { step: "lint_warnings", outcome: "not_blocking", detail: `${fresh.length} new lint warning(s) (not blocking): ${fresh.slice(0, 10).join(" | ")}`.slice(0, 1500) });
+    }
     return report;
   }
 
