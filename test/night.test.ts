@@ -311,13 +311,13 @@ describe("the shift's flags and settings", () => {
   it("rejects --max-hours for fix-one and report, and --max-hours sets the night's clock", async () => {
     const errs: string[] = [];
     const io = { out: () => {}, err: (l: string) => errs.push(l) };
-    const env = { TARGETS_FILE: join(ROOT, "targets.json"), RULES_FILE: join(ROOT, "rules.json") };
+    const env = { TARGETS_FILE: join(ROOT, "test", "fixtures", "targets.json"), RULES_FILE: join(ROOT, "rules.json") };
     const cwd = mkdtempSync(join(tmpdir(), "nc-flags-"));
     expect(await runCli(["fix-one", "--target", "Atharva2026/fabric.js", "--max-hours", "2"], { cwd, env, io })).toBe(1);
     expect(await runCli(["report", "--max-hours", "2"], { cwd, env, io })).toBe(1);
     expect(errs[0]).toMatch(/only applies to shift/);
     expect(errs[1]).toMatch(/report only takes/);
     expect(existsSync(join(cwd, "state"))).toBe(false);
-    expect(readFileSync(join(ROOT, "targets.json"), "utf8")).toContain("Atharva2026/fabric.js");
+    expect(readFileSync(join(ROOT, "test", "fixtures", "targets.json"), "utf8")).toContain("Atharva2026/fabric.js");
   });
 });

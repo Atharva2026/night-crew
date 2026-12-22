@@ -15,7 +15,7 @@ function harness(env: Record<string, string> = {}) {
   const run = (argv: string[]) =>
     runCli(argv, {
       cwd,
-      env: { TARGETS_FILE: join(ROOT, "targets.json"), RULES_FILE: join(ROOT, "rules.json"), ...env },
+      env: { TARGETS_FILE: join(ROOT, "test", "fixtures", "targets.json"), RULES_FILE: join(ROOT, "rules.json"), ...env },
       io: { out: (l) => out.push(l), err: (l) => err.push(l) },
       fetch: web.fetch,
       dryRun: true,

@@ -7,7 +7,7 @@ import { loadTargets } from "../src/config/targets.js";
 import type { FetchLike, SonarIssue } from "../src/sonar/client.js";
 
 export const ROOT = join(import.meta.dirname, "..");
-export const targets = loadTargets(join(ROOT, "targets.json")).targets;
+export const targets = loadTargets(join(ROOT, "test", "fixtures", "targets.json")).targets;
 export const rules = loadRules(join(ROOT, "rules.json"));
 
 export const tmpConfigIn = (dir: string) => loadConfig({ STATE_DIR: "state", RUNS_DIR: "runs" }, dir);

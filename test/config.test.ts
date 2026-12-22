@@ -108,7 +108,7 @@ describe("targets", () => {
   it("loads the committed targets.json in the required order", () => {
     const file = loadTargets(join(import.meta.dirname, "..", "targets.json"));
     expect(file.organization).toBe("atharva2026");
-    expect(file.targets.map((t) => t.sonarProjectKey)).toEqual(["Atharva2026_fabric.js", "Atharva2026_transform"]);
+    expect(file.targets.map((t) => t.sonarProjectKey)).toEqual(["Atharva2026_mathjs", "Atharva2026_tabulator", "Atharva2026_openlayers", "Atharva2026_fabric.js", "Atharva2026_transform"]);
   });
 });
 
