@@ -1,0 +1,11 @@
+diff --git a/src/cart.js b/src/cart.js
+index 69ab3cb..002bd8c 100644
+--- a/src/cart.js
++++ b/src/cart.js
+@@ -16,6 +16,5 @@ class CartEvent {
+ }
+ 
+ export function addItem(items, item) {
+-  new CartEvent(item);
+   return [...items, item];
+ }

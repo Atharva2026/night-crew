@@ -8,6 +8,7 @@ import { installSignalReporter, type SignalProcess } from "./report/signals.js";
 import { reportNight, runShift, type ShiftControl, type ShiftOptions, type ShiftSummary } from "./shift.js";
 import { reportPaths, writeReport } from "./report/reporter.js";
 import type { FetchLike } from "./sonar/client.js";
+import { runDemoCli, type DemoCliOptions } from "./demo/cli.js";
 
 export type CliIo = { out: (line: string) => void; err: (line: string) => void };
 
@@ -21,6 +22,8 @@ export type CliOptions = {
   dryRun?: boolean;
   /** Receives SIGINT and SIGTERM during a shift. Defaults to the real process. */
   proc?: SignalProcess;
+  /** Seams of `demo` and `demo-reset`: where `.demo/` goes, the output and the pacing. */
+  demo?: DemoCliOptions;
   /** Seams for git, the worker, gh, the commands, the disk and waiting; tests inject fakes. */
   shift?: Partial<Pick<ShiftOptions, "git" | "worker" | "sleep" | "now" | "gh" | "commands" | "commandPath" | "freeBytes">>;
 };
@@ -28,7 +31,9 @@ export type CliOptions = {
 const USAGE =
   "usage: night-crew shift [--date YYYY-MM-DD] [--only-target owner/name] [--max-hours N] [--dry-run] [--no-verify] [--retry-gave-up]\n" +
   "       night-crew fix-one --target owner/name [--limit N] [--dry-run] [--no-verify] [--retry-gave-up]\n" +
-  "       night-crew report [--date YYYY-MM-DD] [--no-discord]";
+  "       night-crew report [--date YYYY-MM-DD] [--no-discord]\n" +
+  "       night-crew demo [--live] [--pause-ms N]\n" +
+  "       night-crew demo-reset";
 
 export type CliArgs = {
   command: string | undefined;
@@ -107,6 +112,8 @@ export function ensureOmegaHome(env: EnvMap, cwd: string): void {
 export async function runCli(argv: string[], options: CliOptions = {}): Promise<number> {
   const io: CliIo = options.io ?? { out: (l) => console.log(l), err: (l) => console.error(l) };
   const cwd = options.cwd ?? process.cwd();
+  // The offline demo has its own flags and its own work dir (.demo/); it never reads the shift's config.
+  if (argv[0] === "demo" || argv[0] === "demo-reset") return runDemoCli(argv[0], argv.slice(1), { cwd, out: io.out, err: io.err, ...options.demo });
   try {
     const args = parseArgs(argv);
     if (args.command === "report") return await runReport(args, options, io, cwd);

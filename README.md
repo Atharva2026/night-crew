@@ -139,6 +139,83 @@ npm run build
 npm run test:coverage   # vitest + v8, writes coverage/lcov.info, fails below 80%
 ```
 
+## Demo mode
+
+`npm run demo` runs the real crew pipeline on a tiny bundled repo (`demo/fixture-repo/`, six known Sonar issues in three files) with no tokens, no accounts, no network and no `.env`. It finishes in a few seconds plus a short pause between steps.
+
+What is **recorded**:
+
+- the SonarQube issues (`demo/sonar-issues.json`, a saved `api/issues/search` response, not live);
+- the fixes (`demo/patches/`): by default the Fixer applies a recorded patch instead of asking a model, and every FIX line says `fix: recorded patch (offline demo, no model)`. Nothing claims a model made a fix it did not make. One recorded first patch deliberately breaks a test, so the demo shows a real reject, retry and pass.
+
+What is **real**: the Scout and its Sonar response parsing, Triage with the real `rules.json` allowlist and caps, the ledger with idempotency keys and per-step checkpoints, the Fixer (git worktrees, diff caps, commits), the Verifier's diff caps and signature check, the fixture's own `node --test` and a lint stand-in, a push to a bare local "fork", the local PR record (`.demo/state/pull-requests.json`, nothing on GitHub), the Reporter (`.demo/runs/demo-report.md`) and the resume.
+
+Everything is written under `.demo/` (gitignored): its own state, runs, clones, worktrees and fork. The demo never touches `state/`, `runs/`, `workdir/` or `worktrees/`, and never calls GitHub or SonarQube.
+
+```bash
+npm run demo                       # offline, recorded patches
+npm run demo -- --pause-ms 0       # no pause between steps (default 700 ms)
+npm run demo -- --live             # the real Tirion worker, as the night shift uses it (needs it installed and signed in)
+npm run demo:reset                 # delete .demo/ and nothing else
+```
+
+`--live` runs the worker preflight first; if no worker answers it says so and stops without asking any model to do anything.
+
+### Pull the plug yourself
+
+1. `npm ci`
+2. `npm run demo`
+3. Press Ctrl+C during a step (closing the terminal or `kill -9` works too: there is a 700 ms pause after every step line, use `--pause-ms 1500` for more time).
+4. `npm run demo` again. It prints a `RESUMED` line and finishes without redoing completed work: no duplicate commits, branches or PR records.
+5. `npm run demo:reset` to start over.
+
+Real output from this repository (`...` marks lines left out), first run killed with `kill -9` after about 7 seconds (`--pause-ms 300`):
+
+```text
+night-crew demo (offline: recorded Sonar issues, recorded patches, no model, no network)
+work dir .demo (state, runs, clones, worktrees and the local fork all live here; the main state/ and runs/ are never touched)
+SETUP    copied demo/fixture-repo into .demo/seed, made the bare local fork .demo/fork/demo-crew/fixture-repo.git and pushed main
+PREFLIGHT offline: fixes come from recorded patches (no model); no GitHub, no SonarQube, no network
+SCOUT    6 open issues read from demo/sonar-issues.json (recorded, not live) through the real SonarClient
+TRIAGE   6 groups on the allowlist within the caps (rules.json), 6 newly queued, 0 rejected
+[issue 1/6] step 1/6 WORKTREE ok       night-crew/s1751/src-cart-js-d272b928 from origin/main (git worktree)
+[issue 1/6] step 2/6 FIX      ok       fix: recorded patch (offline demo, no model) - javascript:S1751 in src/cart.js
+[issue 1/6] step 3/6 COMMIT   ok       13ebc99 fix(sonar): resolve javascript:S1751 in src/cart.js; diff within the caps (1 file, 7 changed lines)
+[issue 1/6] step 4/6 VERIFY   ok       diff caps + signatures ok; tests 8 pass 0 fail; lint ok
+[issue 1/6] step 5/6 PUSH     ok       night-crew/s1751/src-cart-js-d272b928 -> local fork demo-crew/fixture-repo at 13ebc99 (no GitHub)
+[issue 1/6] step 6/6 PR       ok       local pull request #1 recorded (local://demo-crew/fixture-repo/pull/1); not on GitHub
+...
+[issue 2/6] step 6/6 PR       ok       local pull request #2 recorded (local://demo-crew/fixture-repo/pull/2); not on GitHub
+[issue 3/6] step 1/6 WORKTREE ok       night-crew/s3403/src-format-js-8acfb41f from origin/main (git worktree)
+[issue 3/6] step 2/6 FIX      ok       fix: recorded patch (offline demo, no model) - javascript:S3403 in src/format.js
+```
+
+Second run (`npm run demo -- --pause-ms 0`), which resumes the issue that was cut off after its FIX step:
+
+```text
+night-crew demo (offline: recorded Sonar issues, recorded patches, no model, no network)
+work dir .demo (state, runs, clones, worktrees and the local fork all live here; the main state/ and runs/ are never touched)
+SETUP    reusing .demo from an earlier run
+RESUMED at issue 3 step 3, skipped 2 completed issues
+PREFLIGHT offline: fixes come from recorded patches (no model); no GitHub, no SonarQube, no network
+SCOUT    6 open issues read from demo/sonar-issues.json (recorded, not live) through the real SonarClient
+TRIAGE   6 groups on the allowlist within the caps (rules.json), 0 newly queued, 0 rejected
+[issue 3/6] step 3/6 COMMIT   ok       9a575ab fix(sonar): resolve javascript:S3403 in src/format.js; diff within the caps (1 file, 2 changed lines)
+[issue 3/6] step 4/6 VERIFY   REJECTED tests fail with the fix: describeStock reports counts -> reason sent back to the Fixer (retry 1 of 2)
+...
+==== demo summary ====
+issues:              6 (recorded Sonar issues, grouped by Triage)
+fixed + verified:    6
+rejected, retried:   1 (src/format.js javascript:S3403: 1 retry)
+gave up:             0
+PRs recorded:        6 (local records in .demo/state/pull-requests.json; nothing on GitHub)
+fixes made by:       6 by recorded patches (no model)
+time:                2.7s (this run)
+report:              .demo/runs/demo-report.md
+```
+
+After the second run the local fork holds exactly 6 `night-crew/...` branches, 6 PR records and 7 commits (the seed and one per fix).
+
 ## Configuration
 
 - `targets.json`: repos, upstreams, SonarQube project keys, branches and install/test/lint commands.

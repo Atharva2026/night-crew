@@ -1,0 +1,13 @@
+diff --git a/src/format.js b/src/format.js
+index 64bee09..2fd1503 100644
+--- a/src/format.js
++++ b/src/format.js
+@@ -6,7 +6,7 @@ export function toCents(text) {
+ }
+ 
+ export function describeStock(count) {
+-  if (count === "none") {
++  if (count !== 0) {
+     return "out of stock";
+   }
+   return `${count} in stock`;

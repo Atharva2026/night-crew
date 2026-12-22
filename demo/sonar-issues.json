@@ -1,0 +1,206 @@
+{
+  "total": 6,
+  "p": 1,
+  "ps": 500,
+  "paging": {
+    "pageIndex": 1,
+    "pageSize": 500,
+    "total": 6
+  },
+  "effortTotal": 60,
+  "issues": [
+    {
+      "key": "AZ-demo-0001",
+      "rule": "javascript:S1751",
+      "severity": "MAJOR",
+      "component": "demo_fixture-repo:src/cart.js",
+      "project": "demo_fixture-repo",
+      "line": 5,
+      "hash": "demo1000000000000000000000000000",
+      "textRange": {
+        "startLine": 5,
+        "endLine": 5,
+        "startOffset": 2,
+        "endOffset": 5
+      },
+      "flows": [],
+      "status": "OPEN",
+      "message": "Refactor the containing loop to do more than one iteration.",
+      "effort": "15min",
+      "debt": "15min",
+      "author": "demo@night-crew.invalid",
+      "tags": [
+        "confusing"
+      ],
+      "creationDate": "2026-12-01T09:00:00+0000",
+      "updateDate": "2026-12-01T09:00:00+0000",
+      "type": "CODE_SMELL",
+      "scope": "MAIN",
+      "quickFixAvailable": false,
+      "messageFormattings": [],
+      "codeVariants": []
+    },
+    {
+      "key": "AZ-demo-0002",
+      "rule": "javascript:S1848",
+      "severity": "MAJOR",
+      "component": "demo_fixture-repo:src/cart.js",
+      "project": "demo_fixture-repo",
+      "line": 19,
+      "hash": "demo2000000000000000000000000000",
+      "textRange": {
+        "startLine": 19,
+        "endLine": 19,
+        "startOffset": 2,
+        "endOffset": 22
+      },
+      "flows": [],
+      "status": "OPEN",
+      "message": "Either remove this useless object instantiation of \"CartEvent\" or use it.",
+      "effort": "5min",
+      "debt": "5min",
+      "author": "demo@night-crew.invalid",
+      "tags": [
+        "unused"
+      ],
+      "creationDate": "2026-12-01T09:00:00+0000",
+      "updateDate": "2026-12-01T09:00:00+0000",
+      "type": "CODE_SMELL",
+      "scope": "MAIN",
+      "quickFixAvailable": false,
+      "messageFormattings": [],
+      "codeVariants": []
+    },
+    {
+      "key": "AZ-demo-0003",
+      "rule": "javascript:S3403",
+      "severity": "MAJOR",
+      "component": "demo_fixture-repo:src/format.js",
+      "project": "demo_fixture-repo",
+      "line": 9,
+      "hash": "demo3000000000000000000000000000",
+      "textRange": {
+        "startLine": 9,
+        "endLine": 9,
+        "startOffset": 6,
+        "endOffset": 22
+      },
+      "flows": [],
+      "status": "OPEN",
+      "message": "Remove this \"===\" check; it will always be false. Did you mean to use \"==\"?",
+      "effort": "15min",
+      "debt": "15min",
+      "author": "demo@night-crew.invalid",
+      "tags": [],
+      "creationDate": "2026-12-01T09:00:00+0000",
+      "updateDate": "2026-12-01T09:00:00+0000",
+      "type": "BUG",
+      "scope": "MAIN",
+      "quickFixAvailable": false,
+      "messageFormattings": [],
+      "codeVariants": []
+    },
+    {
+      "key": "AZ-demo-0004",
+      "rule": "javascript:S7773",
+      "severity": "MAJOR",
+      "component": "demo_fixture-repo:src/format.js",
+      "project": "demo_fixture-repo",
+      "line": 4,
+      "hash": "demo4000000000000000000000000000",
+      "textRange": {
+        "startLine": 4,
+        "endLine": 4,
+        "startOffset": 18,
+        "endOffset": 28
+      },
+      "flows": [],
+      "status": "OPEN",
+      "message": "Prefer `Number.parseFloat` over `parseFloat`.",
+      "effort": "5min",
+      "debt": "5min",
+      "author": "demo@night-crew.invalid",
+      "tags": [
+        "es2015"
+      ],
+      "creationDate": "2026-12-01T09:00:00+0000",
+      "updateDate": "2026-12-01T09:00:00+0000",
+      "type": "CODE_SMELL",
+      "scope": "MAIN",
+      "quickFixAvailable": false,
+      "messageFormattings": [],
+      "codeVariants": []
+    },
+    {
+      "key": "AZ-demo-0005",
+      "rule": "javascript:S3403",
+      "severity": "MAJOR",
+      "component": "demo_fixture-repo:src/parse.js",
+      "project": "demo_fixture-repo",
+      "line": 9,
+      "hash": "demo5000000000000000000000000000",
+      "textRange": {
+        "startLine": 9,
+        "endLine": 9,
+        "startOffset": 9,
+        "endOffset": 22
+      },
+      "flows": [],
+      "status": "OPEN",
+      "message": "Remove this \"===\" check; it will always be false. Did you mean to use \"==\"?",
+      "effort": "15min",
+      "debt": "15min",
+      "author": "demo@night-crew.invalid",
+      "tags": [],
+      "creationDate": "2026-12-01T09:00:00+0000",
+      "updateDate": "2026-12-01T09:00:00+0000",
+      "type": "BUG",
+      "scope": "MAIN",
+      "quickFixAvailable": false,
+      "messageFormattings": [],
+      "codeVariants": []
+    },
+    {
+      "key": "AZ-demo-0006",
+      "rule": "javascript:S7773",
+      "severity": "MAJOR",
+      "component": "demo_fixture-repo:src/parse.js",
+      "project": "demo_fixture-repo",
+      "line": 4,
+      "hash": "demo6000000000000000000000000000",
+      "textRange": {
+        "startLine": 4,
+        "endLine": 4,
+        "startOffset": 19,
+        "endOffset": 27
+      },
+      "flows": [],
+      "status": "OPEN",
+      "message": "Prefer `Number.parseInt` over `parseInt`.",
+      "effort": "5min",
+      "debt": "5min",
+      "author": "demo@night-crew.invalid",
+      "tags": [
+        "es2015"
+      ],
+      "creationDate": "2026-12-01T09:00:00+0000",
+      "updateDate": "2026-12-01T09:00:00+0000",
+      "type": "CODE_SMELL",
+      "scope": "MAIN",
+      "quickFixAvailable": false,
+      "messageFormattings": [],
+      "codeVariants": []
+    }
+  ],
+  "components": [
+    {
+      "key": "demo_fixture-repo",
+      "enabled": true,
+      "qualifier": "TRK",
+      "name": "demo-fixture-repo",
+      "longName": "demo-fixture-repo"
+    }
+  ],
+  "organizations": [],
+  "facets": []
+}

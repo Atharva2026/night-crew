@@ -1,0 +1,11 @@
+{
+  "name": "demo-fixture-repo",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "A tiny plain-JavaScript project with six known Sonar issues, bundled for the night-crew offline demo.",
+  "scripts": {
+    "test": "node --test",
+    "lint": "node tools/lint.js"
+  }
+}
