@@ -62,6 +62,14 @@ export type Config = {
   discordWebhookUrl: string | undefined;
   /** Where the report files are served from, for the link in the message. Unset links the local file. */
   reportBaseUrl: string | undefined;
+  /** The learning playbook (an Omega memory file). Unset: `<OMEGA_HOME>/night-crew/playbook.memory.json`, so it persists between nights. */
+  playbookFile: string | undefined;
+  /** The fallback (local model) worker's preflight may take this long: a cold start of the local model is slow. */
+  fallbackPreflightTimeoutMs: number;
+  /** `shift` re-polls SonarQube this often once every queue is empty. */
+  pollMs: number;
+  /** `shift` waits this long before another round when a round ended in failures. */
+  shiftRetryMs: number;
 };
 
 export type EnvMap = Record<string, string | undefined>;
@@ -152,5 +160,9 @@ export function loadConfig(env: EnvMap, cwd: string = process.cwd()): Config {
     maxWallClockMs: Math.round(positiveNumber("MAX_WALL_CLOCK_HOURS", env.MAX_WALL_CLOCK_HOURS, 9) * 3_600_000),
     discordWebhookUrl: nonEmpty(env.DISCORD_WEBHOOK_URL),
     reportBaseUrl: nonEmpty(env.REPORT_BASE_URL) === undefined ? undefined : stripTrailingSlashes(nonEmpty(env.REPORT_BASE_URL) as string),
+    playbookFile: nonEmpty(env.PLAYBOOK_FILE) === undefined ? undefined : path("PLAYBOOK_FILE", ""),
+    fallbackPreflightTimeoutMs: Math.round(positiveNumber("FALLBACK_PREFLIGHT_TIMEOUT_SECONDS", env.FALLBACK_PREFLIGHT_TIMEOUT_SECONDS, 600) * 1000),
+    pollMs: Math.round(positiveNumber("SONAR_POLL_MINUTES", env.SONAR_POLL_MINUTES, 30) * 60_000),
+    shiftRetryMs: Math.round(positiveNumber("SHIFT_RETRY_MINUTES", env.SHIFT_RETRY_MINUTES, 5) * 60_000),
   };
 }

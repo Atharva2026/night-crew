@@ -156,3 +156,28 @@ export function failureSummary(text: string, max = 300): string {
   const hit = lines.find((l) => TRANSIENT_PATTERNS.some((p) => p.test(l))) ?? lines.at(-1) ?? "no output";
   return hit.slice(0, max);
 }
+
+const QUESTION_PHRASES = /\b(?:should i|do you want|would you like|could you (?:clarify|confirm)|can you (?:clarify|confirm)|please (?:confirm|clarify|let me know)|which (?:one|option|approach) (?:do you|would you))\b/i;
+
+/** The last non-empty line, without markdown decoration. */
+function lastLine(text: string): string {
+  const lines = text
+    .split("\n")
+    .map((l) => l.trim())
+    .filter((l) => l !== "");
+  let line = lines.at(-1) ?? "";
+  while (line.length > 0 && (DECORATION.has(line.at(-1)!) || WHITESPACE.test(line.at(-1)!))) line = line.slice(0, -1);
+  return line;
+}
+
+/**
+ * The question a worker asked instead of answering (no RESULT line, the answer ends in a question, or in a plea for
+ * a decision), or undefined. Nobody is there to answer it, so the Fixer logs it and answers it itself.
+ */
+export function detectQuestion(answer: string): string | undefined {
+  const text = answer.trim();
+  if (text === "") return undefined;
+  const last = lastLine(text);
+  if (last.endsWith("?") || QUESTION_PHRASES.test(text.slice(-400))) return text.slice(-300).replaceAll(/\s+/g, " ").trim();
+  return undefined;
+}

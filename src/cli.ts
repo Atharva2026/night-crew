@@ -1,5 +1,6 @@
 import { join } from "node:path";
 import { loadConfig, readEnvFile, type EnvMap } from "./config/env.js";
+import { activeNightDate } from "./state/night.js";
 import { loadRules } from "./config/rules.js";
 import { loadTargets } from "./config/targets.js";
 import { RunLogger } from "./log/run-logger.js";
@@ -25,7 +26,7 @@ export type CliOptions = {
 };
 
 const USAGE =
-  "usage: night-crew shift [--date YYYY-MM-DD] [--target owner/name] [--dry-run] [--no-verify] [--retry-gave-up]\n" +
+  "usage: night-crew shift [--date YYYY-MM-DD] [--only-target owner/name] [--max-hours N] [--dry-run] [--no-verify] [--retry-gave-up]\n" +
   "       night-crew fix-one --target owner/name [--limit N] [--dry-run] [--no-verify] [--retry-gave-up]\n" +
   "       night-crew report [--date YYYY-MM-DD] [--no-discord]";
 
@@ -41,7 +42,15 @@ export type CliArgs = {
   noVerify?: boolean;
   /** Present (true) with `--no-discord`: `report` writes the files and posts nothing. */
   noDiscord?: boolean;
+  /** `--max-hours N`: the wall-clock budget of the night, overriding MAX_WALL_CLOCK_HOURS. */
+  maxHours?: number;
 };
+
+function positiveHours(value: string): number {
+  const hours = Number(value);
+  if (!Number.isFinite(hours) || hours <= 0) throw new Error(`--max-hours must be a positive number (got ${value})`);
+  return hours;
+}
 
 export function parseArgs(argv: string[]): CliArgs {
   const [command, ...rest] = argv;
@@ -52,6 +61,7 @@ export function parseArgs(argv: string[]): CliArgs {
   let retryGaveUp = false;
   let noVerify = false;
   let noDiscord = false;
+  let maxHours: number | undefined;
   for (let i = 0; i < rest.length; i++) {
     const flag = rest[i];
     const value = rest[i + 1];
@@ -63,9 +73,10 @@ export function parseArgs(argv: string[]): CliArgs {
       noVerify = true;
     } else if (flag === "--no-discord") {
       noDiscord = true;
-    } else if ((flag === "--date" || flag === "--target" || flag === "--limit") && value !== undefined && !value.startsWith("--")) {
+    } else if ((flag === "--date" || flag === "--target" || flag === "--only-target" || flag === "--limit" || flag === "--max-hours") && value !== undefined && !value.startsWith("--")) {
       if (flag === "--date") date = value;
-      else if (flag === "--target") target = value;
+      else if (flag === "--target" || flag === "--only-target") target = value;
+      else if (flag === "--max-hours") maxHours = positiveHours(value);
       else {
         if (!/^[1-9]\d*$/.test(value)) throw new Error(`--limit must be a positive integer (got ${value})`);
         limit = Number(value);
@@ -76,7 +87,7 @@ export function parseArgs(argv: string[]): CliArgs {
     }
   }
   if (date !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error(`--date must be YYYY-MM-DD (got ${date})`);
-  return { command, date, target, dryRun, ...(limit === undefined ? {} : { limit }), ...(retryGaveUp ? { retryGaveUp } : {}), ...(noVerify ? { noVerify } : {}), ...(noDiscord ? { noDiscord } : {}) };
+  return { command, date, target, dryRun, ...(limit === undefined ? {} : { limit }), ...(retryGaveUp ? { retryGaveUp } : {}), ...(noVerify ? { noVerify } : {}), ...(noDiscord ? { noDiscord } : {}), ...(maxHours === undefined ? {} : { maxHours }) };
 }
 
 /**
@@ -106,19 +117,24 @@ export async function runCli(argv: string[], options: CliOptions = {}): Promise<
     }
     if (fixOne && args.target === undefined) throw new Error("fix-one needs --target owner/name");
     if (!fixOne && args.limit !== undefined) throw new Error("--limit only applies to fix-one");
+    if (fixOne && args.maxHours !== undefined) throw new Error("--max-hours only applies to shift");
     const env = options.env ?? { ...readEnvFile(join(cwd, ".env")), ...process.env };
-    const config = loadConfig(env, cwd);
+    const loaded = loadConfig(env, cwd);
+    const config = args.maxHours === undefined ? loaded : { ...loaded, maxWallClockMs: Math.round(args.maxHours * 3_600_000) };
     ensureOmegaHome(env, cwd);
     const { targets, organization } = loadTargets(config.targetsFile);
     const selected = args.target === undefined ? targets : targets.filter((t) => t.repo === args.target);
     if (selected.length === 0) throw new Error(`no target named ${args.target} in ${config.targetsFile}`);
     const now = options.now ?? (() => new Date());
     const logger = new RunLogger(config.runsDir, now);
-    const day = args.date ?? now().toISOString().slice(0, 10);
+    const dry = args.dryRun || options.dryRun === true;
+    const night = !fixOne && !dry;
+    // A restart without --date continues the night that is still running (its date is the one it began on, even past midnight).
+    const resumable = night && args.date === undefined ? activeNightDate(config.stateDir, (options.shift?.now ?? (() => now().getTime()))(), config.maxWallClockMs) : undefined;
+    const day = args.date ?? resumable ?? now().toISOString().slice(0, 10);
     // A finished pass of one date is reused by design; every manual fix-one run is its own pass.
     const date = fixOne ? `${day}-fix-one-${now().getTime()}` : day;
     const control: ShiftControl = {};
-    const dry = args.dryRun || options.dryRun === true;
     const stopListening = dry
       ? undefined
       : installSignalReporter({
@@ -141,6 +157,7 @@ export async function runCli(argv: string[], options: CliOptions = {}): Promise<
       control,
       ...(args.retryGaveUp ? { retryGaveUp: true } : {}),
       ...(args.noVerify ? { noVerify: true } : {}),
+      ...(night ? { night: { announce: io.out } } : {}),
       ...(fixOne ? { maxPasses: 1, fixLimit: args.limit ?? 1 } : {}),
       ...options.shift,
       });
@@ -157,7 +174,7 @@ export async function runCli(argv: string[], options: CliOptions = {}): Promise<
 
 /** `night-crew report`: rebuilds the night's report files from the log and the ledger, and posts the Discord message. */
 async function runReport(args: CliArgs, options: CliOptions, io: CliIo, cwd: string): Promise<number> {
-  if (args.target !== undefined || args.limit !== undefined || args.dryRun) throw new Error("report only takes --date and --no-discord");
+  if (args.target !== undefined || args.limit !== undefined || args.dryRun || args.maxHours !== undefined) throw new Error("report only takes --date and --no-discord");
   const env = options.env ?? { ...readEnvFile(join(cwd, ".env")), ...process.env };
   const config = loadConfig(env, cwd);
   const now = options.now ?? (() => new Date());

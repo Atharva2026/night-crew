@@ -14,9 +14,12 @@ import { SonarPrClient } from "./sonar/pr.js";
 import { DiskGuard } from "./state/disk.js";
 import { HealthTracker, type FailureKind } from "./state/health.js";
 import { ShiftGuard, StopSignal, type StopInfo } from "./state/guard.js";
-import { FileGroupLedger } from "./state/ledger.js";
+import { FileGroupLedger, type GroupRecord } from "./state/ledger.js";
 import { writeReport } from "./report/reporter.js";
 import { createSupervisedRunner, resolveWorkers, type WorkerRunner } from "./worker/profile.js";
+import { resumeLine, retryPreflight, runRounds, type VisitResult } from "./night.js";
+import { Playbook, defaultPlaybookPath } from "./playbook/playbook.js";
+import { NightState } from "./state/night.js";
 import { BaselineStore } from "./verify/baseline.js";
 import { createCommandRunner, type CommandRunner } from "./verify/commands.js";
 import { WorkerStateStore } from "./worker/state.js";
@@ -59,11 +62,23 @@ export type ShiftOptions = {
   now?: () => number;
   /** Lets the caller (the CLI's signal handler) reach the night's guard once the shift has built it. */
   control?: ShiftControl;
+  /** Run unattended all night: repeat passes until every queue is empty, sleep and re-poll, never exit on a transient failure. Ignored by a dry run. */
+  night?: NightOptions;
+  /** The learning playbook. Defaults to the one in the Omega home (`PLAYBOOK_FILE` overrides); tests inject one. */
+  playbook?: Playbook;
 };
+
+export type NightOptions = {
+  /** Receives the "RESUMED at ..." line (the CLI prints it). */
+  announce?: (line: string) => void;
+};
+
+/** Where the playbook lives: `PLAYBOOK_FILE`, else under the Omega home. */
+export const playbookPathOf = (config: Pick<Config, "playbookFile">): string => config.playbookFile ?? defaultPlaybookPath();
 
 export type ShiftControl = { guard?: ShiftGuard };
 
-export type TargetOutcome = "drained" | "no_progress" | "unhealthy" | "pass_limit" | "disk_low" | "stopped";
+export type TargetOutcome = "drained" | "no_progress" | "unhealthy" | "pass_failed" | "pass_limit" | "disk_low" | "stopped";
 
 export type ShiftSummary = {
   outcomes: { target: string; outcome: TargetOutcome; passes: number; retried: boolean }[];
@@ -124,6 +139,7 @@ export async function reportNight(options: Pick<ShiftOptions, "config" | "logger
   try {
     await writeReport({
       date: day,
+      playbookPath: playbookPathOf(config),
       runsDir: config.runsDir,
       stateDir: config.stateDir,
       webhookUrl: config.discordWebhookUrl,
@@ -137,17 +153,44 @@ export async function reportNight(options: Pick<ShiftOptions, "config" | "logger
   }
 }
 
+async function openPlaybook(options: ShiftOptions): Promise<Playbook | undefined> {
+  if (options.playbook) return options.playbook;
+  try {
+    return await Playbook.open(playbookPathOf(options.config));
+  } catch (error) {
+    // A playbook that cannot be read costs the crew its memory, not the night.
+    options.logger.log({ agent: "playbook", target: "-", step: "playbook_open", outcome: "error", detail: error instanceof Error ? error.message : String(error) });
+    return undefined;
+  }
+}
+
 async function runShiftBody(options: ShiftOptions, guard: ShiftGuard | undefined): Promise<ShiftSummary> {
   const { config, targets, rules, logger, date } = options;
   const fetchFn: FetchLike = options.fetch ?? ((url, init) => fetch(url, init));
   const ledger = new FileGroupLedger(join(config.stateDir, "groups.json"));
   if (ledger.recovered) logger.log({ agent: "shift", target: "-", step: "load_ledger", outcome: "recovered", detail: "corrupt groups.json moved aside" });
   const git = options.git ?? createGitRunner(undefined, config.gitBin);
+  const night = options.night !== undefined && !options.dryRun ? new NightState(config.stateDir, date, options.now) : undefined;
+  if (night?.resumed === true) {
+    const mine = new Set(targets.map((t) => t.repo));
+    const line = resumeLine({ at: new Date((options.now ?? Date.now)()), date, startedAt: night.get().startedAt, restarts: night.get().restarts + 1, completedPasses: night.get().completedPasses, groups: ledger.list().filter((g) => mine.has(g.target)) });
+    logger.log({ agent: "shift", target: "-", step: "shift_resumed", outcome: "resumed", detail: line });
+    options.night?.announce?.(line);
+  }
+  night?.begin();
+  const playbook = options.dryRun ? undefined : await openPlaybook(options);
   const worktrees = new WorktreeManager({
     git,
     logger,
     worktreesDir: config.worktreesDir,
     checkouts: new CheckoutManager({ git, logger, workdirDir: config.workdirDir }),
+    ...(playbook === undefined
+      ? {}
+      : {
+          onFinal: async (record: GroupRecord) => {
+            if (await playbook.apply(record)) logger.log({ agent: "playbook", target: record.target, issueKeys: record.issueKeys, step: "playbook_update", outcome: "ok", detail: `${record.rule} ${record.state}` });
+          },
+        }),
   });
   const disk = new DiskGuard({
     logger,
@@ -174,6 +217,7 @@ async function runShiftBody(options: ShiftOptions, guard: ShiftGuard | undefined
         targets: options.knownTargets ?? targets,
         config,
         maxAttempts: config.maxAttemptsPerIssue,
+        ...(playbook ? { playbook } : {}),
         ...(guard ? { guard } : {}),
         ...(options.sleep ? { sleep: options.sleep } : {}),
         ...(options.now ? { now: options.now } : {}),
@@ -204,8 +248,12 @@ async function runShiftBody(options: ShiftOptions, guard: ShiftGuard | undefined
         })
       : undefined;
   // Before any target or ledger state is touched: does a worker answer at all, and is gh signed in? Throws when not.
-  if (fixer) await fixer.preflight();
-  if (verifier) await verifier.preflight();
+  // Unattended, a failed preflight (both workers down, gh signed out) backs off and tries again, a log line per attempt.
+  const sleepFn = options.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+  const preflight = async (label: string, run: () => Promise<void>): Promise<void> =>
+    night === undefined ? run() : retryPreflight(label, run, { guard, logger, backoffMinutes: config.backoffMinutes, sleep: sleepFn });
+  if (fixer) await preflight("worker preflight", () => fixer.preflight());
+  if (verifier) await preflight("gh preflight", () => verifier.preflight());
   try {
     const removed = await worktrees.cleanupOrphans(ledger, options.knownTargets ?? targets);
     logger.log({ agent: "shift", target: "-", step: "worktree_cleanup", outcome: "ok", detail: `${removed.length} orphaned worktree(s) removed` });
@@ -218,6 +266,15 @@ async function runShiftBody(options: ShiftOptions, guard: ShiftGuard | undefined
     } else {
       const keys = ledger.requeueWorkerFailures(targets.map((t) => t.repo));
       logger.log({ agent: "shift", target: "-", step: "retry_gave_up", outcome: "requeued", detail: `${keys.length} group(s) that gave up on a worker failure are queued again` });
+    }
+  }
+  if (playbook !== undefined) {
+    // A group that finished while the last process died before the playbook heard of it is counted now, once.
+    try {
+      const counted = await playbook.sync(ledger.list());
+      logger.log({ agent: "playbook", target: "-", step: "playbook_sync", outcome: "ok", detail: `${counted} finished group(s) the playbook had not counted yet` });
+    } catch (error) {
+      logger.log({ agent: "playbook", target: "-", step: "playbook_sync", outcome: "error", detail: error instanceof Error ? error.message : String(error) });
     }
   }
   const outcomes: ShiftSummary["outcomes"] = [];
@@ -236,6 +293,14 @@ async function runShiftBody(options: ShiftOptions, guard: ShiftGuard | undefined
   };
   const finish = async (summary: ShiftSummary): Promise<ShiftSummary> => {
     await countAfter();
+    try {
+      await playbook?.sync(ledger.list());
+    } catch (error) {
+      logger.log({ agent: "playbook", target: "-", step: "playbook_sync", outcome: "error", detail: error instanceof Error ? error.message : String(error) });
+    }
+    const stop = guard?.stopReason();
+    // Only the budget and the wall clock end a night for good; a restart continues after any other stop.
+    if (night !== undefined && (stop?.reason === "budget" || stop?.reason === "wall_clock")) night.finish(stop.reason);
     return summary;
   };
   const stopForDisk = (step: string): ShiftSummary => {
@@ -261,6 +326,7 @@ async function runShiftBody(options: ShiftOptions, guard: ShiftGuard | undefined
     fetch: fetchFn,
     ...(limited ? { fixer: limited } : {}),
     ...(limitedVerifier ? { verifier: limitedVerifier } : {}),
+    ...(playbook ? { playbook } : {}),
   });
   const maxPasses = options.maxPasses ?? 20;
   let diskStopStep: string | undefined;
@@ -307,7 +373,67 @@ async function runShiftBody(options: ShiftOptions, guard: ShiftGuard | undefined
     return outcome;
   };
 
+  /** One visit of the unattended night: passes until the queue is empty, a pass fails or nothing moves. Pass numbers come from the night's state. */
+  const visitNight = async (target: Target): Promise<VisitResult> => {
+    const slug = targetSlug(target);
+    let passes = 0;
+    let processed = 0;
+    let outcome: TargetOutcome = "pass_limit";
+    logger.log({ agent: "shift", target: target.repo, step: "target_start", outcome: "start" });
+    if (!visited.includes(target)) visited.push(target);
+    while (passes < maxPasses) {
+      if (guard?.stopReason() !== undefined) {
+        outcome = "stopped";
+        break;
+      }
+      const pass = await runner.runPass(target, date, night!.nextPass(slug) + (guard?.generation ?? 0) * 1000);
+      passes++;
+      if (pass.status === "failed") {
+        // The pass keeps its number, so the next visit resumes the same thread from its checkpoint.
+        outcome = health.recordFailure(slug, failureKind(pass)) ? "unhealthy" : "pass_failed";
+        break;
+      }
+      health.recordSuccess(slug);
+      if (pass.stopped === "guard") {
+        outcome = "stopped";
+        break;
+      }
+      if (pass.stopped !== undefined) {
+        outcome = "disk_low";
+        diskStopStep = `the pass of ${target.repo} could continue`;
+        break;
+      }
+      night!.completePass(slug);
+      if (pass.reused) continue; // finished before the last kill: its work is already counted
+      processed += pass.processed;
+      if (pass.queued === 0) outcome = "drained";
+      else if (pass.processed === 0) outcome = "no_progress";
+      else continue;
+      break;
+    }
+    logger.log({ agent: "shift", target: target.repo, step: "target_end", outcome, detail: `${passes} pass(es)` });
+    outcomes.push({ target: target.repo, outcome, passes, retried: false });
+    return { outcome, processed };
+  };
+
   const ordered = [...targets].sort((a, b) => a.priority - b.priority);
+  if (night !== undefined) {
+    await runRounds({
+      targets: ordered,
+      visit: visitNight,
+      health,
+      guard,
+      logger,
+      night,
+      pollMs: config.pollMs,
+      retryMs: config.shiftRetryMs,
+      now: options.now ?? Date.now,
+      sleep: sleepFn,
+      halted: () => diskStopStep !== undefined,
+    });
+    if (diskStopStep !== undefined) return finish(stopForDisk(diskStopStep));
+    return finish({ outcomes });
+  }
   for (const target of ordered) {
     if (health.isUnhealthy(targetSlug(target))) {
       logger.log({ agent: "shift", target: target.repo, step: "target_start", outcome: "skipped_unhealthy" });

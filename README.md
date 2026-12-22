@@ -103,6 +103,34 @@ npm run report -- --date 2026-12-21             # rebuild runs/2026-12-21-report
 
 For a nightly run, schedule `npm run shift` with cron or launchd, for example `0 1 * * * cd /path/to/night-crew && npm run shift`.
 
+### The all-night run
+
+`npm run shift` is the unattended night. Keep the Mac awake for it:
+
+```bash
+caffeinate -dims npm run shift                  # the whole night, real targets from targets.json
+caffeinate -dims npm run shift -- --max-hours 6 # a shorter wall-clock budget (default MAX_WALL_CLOCK_HOURS, 9)
+npm run shift -- --only-target Atharva2026/transform   # one target only (same as --target)
+npm run shift -- --dry-run                      # stubs, one pass, nothing changes
+```
+
+What it does: preflight (a failed preflight of both workers, or of `gh`, logs a `preflight_retry` line per attempt and backs off until it works, it never exits), then rounds. A round visits the targets in order (Atharva2026/fabric.js first, then Atharva2026/transform). A target with an empty queue, two failures in a row or a failed pass is left for the next one and tried again in the next round. Rounds that did work follow each other at once. When every queue is empty it sleeps `SONAR_POLL_MINUTES` (30) and polls SonarQube again; after failures it waits `SHIFT_RETRY_MINUTES` (5). It stops when the wall-clock budget, the cost budget or the circuit breaker ends the night, writes the report and exits 0. Groups are worked one at a time, one Tirion worker at a time. It never waits for input: a worker's question is logged, answered by the Fixer ("nobody is here, take the most conservative reading or end with could_not_fix") and retried once; a second question skips the group. Model limits (with the reset time parsed from the message), stream errors and network errors back off and use the Ollama fallback; they never end the run. The fallback worker's preflight may take `FALLBACK_PREFLIGHT_TIMEOUT_SECONDS` (600) because a cold local model is slow; its work timeout stays 30 minutes.
+
+Scheduling is a plain loop whose next wake time is saved in `state/night-<date>.json`, so a restart sleeps out the rest of the same wait. (Omega's cookbook recipe 41 is not shipped inside the npm packages.)
+
+**Pull the plug, and carry on.**
+
+1. Kill it mid-job, any way you like: `Ctrl-C` in its terminal, `pkill -f 'src/main.ts shift'`, `kill -9 <pid>` (find it with `pgrep -f 'src/main.ts shift'`), or just pull the plug. Nothing needs cleaning up: every group, pass and wake time is saved as it happens.
+2. Start the same command again, from the same directory: `caffeinate -dims npm run shift`. No flags are needed: it finds the night that is still running (started less than the wall-clock budget ago, even past midnight) and continues it.
+3. The first line it prints is `RESUMED at <time>: night <date> (started ..., restart N); skipping X finished group(s) (...) and Y completed pass(es), none of it is redone; Z group(s) in flight continue at their saved step (...), Q queued`. The same line is in `runs/<date>.log` as `shift_resumed`.
+4. Finished groups and passes are never redone; a group that was mid-fix continues from its last saved step (worktree, worker answer, commit). After a `Ctrl-C` or a circuit-breaker stop the breaker is cleared by the restart (somebody looked at it); spend and the clock are kept. A night that ended for good (the wall clock or the budget) is not resumed: the next start is a new night.
+
+The run log is `runs/<date>.log` (human) and `runs/<date>.jsonl` (machine) as before; the report at the end is `runs/<date>-report.md` and `.html`.
+
+### The playbook
+
+The crew keeps a playbook between nights in an Omega memory file (`@future-agi/omega-memory`'s `FileMemoryStore`) at `<OMEGA_HOME>/night-crew/playbook.memory.json` (`PLAYBOOK_FILE` overrides): per Sonar rule the attempts, successes, SonarQube gate rejections, test failures, average cost and the reasons of the last three rejections; per file a `fragile` flag (two failed fixes without a success, or two test failures). A group counts once, when it reaches a final state (`pr_open`, `rejected`, `gave_up`, `skipped`), keyed by its idempotency key, so a restart never counts an attempt twice; worker and infrastructure failures are not attempts. Triage puts rules under 30% success after at least 3 attempts last (`triage_deprioritized` in the log), and the Fixer's task prompt carries the last rejection reasons of the rule as hints and names fragile files. The report has a "Tonight vs last night" block that compares with the newest earlier `runs/<date>-snapshot.json` (counts, cost, playbook), or says "first night, nothing to compare".
+
 Quality checks:
 
 ```bash
@@ -121,6 +149,7 @@ npm run test:coverage   # vitest + v8, writes coverage/lcov.info, fails below 80
   - Both are relative to the repo root like `STATE_DIR`, and gitignored.
   - Verifier: `GH_BIN` (absolute path of `gh`), `VERIFY_TIMEOUT_MINUTES` (20), `SONAR_ANALYSIS_TIMEOUT_MINUTES` (20), `NETWORK_BACKOFF_MINUTES` (`1,5,15`), `NETWORK_MAX_WAITS` (12), `MIN_FREE_DISK_GIB` (4), `STORE_DIR` (default `<WORKDIR_DIR>/store`), `STORE_MAX_GIB` (8). `gh` must be signed in (`gh auth login`); `SONAR_TOKEN` stays optional because the fork projects are public.
   - Guard and Reporter: `MAX_COST_PER_NIGHT` (15), `MAX_ATTEMPTS_PER_ISSUE` (3), `CIRCUIT_BREAKER_FAILURES` (5), `MAX_WALL_CLOCK_HOURS` (9), `DISCORD_WEBHOOK_URL` (optional, a secret), `REPORT_BASE_URL` (optional).
+  - All-night run and playbook: `SONAR_POLL_MINUTES` (30), `SHIFT_RETRY_MINUTES` (5), `FALLBACK_PREFLIGHT_TIMEOUT_SECONDS` (600), `PLAYBOOK_FILE` (default under `OMEGA_HOME`).
   - Worker: `WORKERS_FILE` (default `workers.json`, optional), `WORKER_TIMEOUT_MINUTES` (15), `WORKER_BACKOFF_MINUTES` (`1,5,15,30`), `FALLBACK_AFTER_FAILURES` (2), `FALLBACK_PROBE_MINUTES` (30). `OLLAMA_BASE_URL` defaults to `http://127.0.0.1:11434`.
 
 ## CI

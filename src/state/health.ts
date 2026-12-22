@@ -61,6 +61,11 @@ export class HealthTracker {
     this.set(target, { consecutiveFailures: 0, unhealthy: false, retried: true });
   }
 
+  /** Forgets the failures of a target (the unattended night tries an unhealthy target again after each wait). */
+  clear(target: string): void {
+    this.set(target, { consecutiveFailures: 0, unhealthy: false, retried: false });
+  }
+
   private set(target: string, health: TargetHealth): void {
     this.doc.targets[target] = health;
     writeJsonAtomic(this.path, this.doc);

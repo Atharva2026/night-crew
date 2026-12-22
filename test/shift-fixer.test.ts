@@ -8,6 +8,7 @@ import { runShift } from "../src/shift.js";
 import { FileGroupLedger } from "../src/state/ledger.js";
 import type { WorkerRunInput } from "../src/worker/profile.js";
 import { FIXED, LIMITED, done, failed } from "./fixer-helpers.js";
+import { fakeClock } from "./night-helpers.js";
 
 /** The preflight asks for "OK"; every other prompt goes to the test's own script. */
 const OK = done("OK");
@@ -144,24 +145,31 @@ describe("runShift with the real Fixer", () => {
     expect(readJsonl(join(cwd, "runs")).find((r) => r.step === "retry_gave_up")).toMatchObject({ outcome: "requeued", detail: expect.stringContaining("1 group(s)") });
   });
 
-  it("exits non-zero without touching the ledger when the preflight fails, for shift and fix-one", async () => {
+  it("exits non-zero without touching the ledger when the preflight fails for fix-one; the unattended shift backs off and retries instead", async () => {
     const web = fakeWeb({ issues: { [FABRIC]: [sonarIssue(FABRIC, 1)] } });
     const cwd = mkdtempSync(join(tmpdir(), "nc-preflight-"));
     const git = fakeGit();
     const err: string[] = [];
+    const clock = fakeClock();
     const run = (argv: string[]) =>
       runCli([...argv, "--no-verify"], {
         cwd,
         env: { TARGETS_FILE: join(ROOT, "targets.json"), RULES_FILE: join(ROOT, "rules.json"), OLLAMA_BASE_URL: "http://127.0.0.1:1" },
         io: { out: () => {}, err: (l) => err.push(l) },
         fetch: web.fetch,
-        now: () => new Date(Date.now()),
-        shift: { git: git.git, worker: async () => failed("error: the worker is broken") },
+        now: clock.date,
+        shift: { git: git.git, worker: async () => failed("error: the worker is broken"), now: clock.now, sleep: clock.sleep },
       });
     expect(await run(["fix-one", "--target", "Atharva2026/fabric.js"])).toBe(1);
-    expect(await run(["shift", "--target", "Atharva2026/fabric.js"])).toBe(1);
-    expect(err).toHaveLength(2);
+    expect(err).toHaveLength(1);
     expect(err[0]).toMatch(/preflight failed/);
+    // The unattended shift never exits on it: it logs every attempt and waits, until the night's clock runs out (exit 0, report written).
+    expect(await run(["shift", "--target", "Atharva2026/fabric.js", "--max-hours", "2"])).toBe(0);
+    expect(err).toHaveLength(1);
+    const retries = readJsonl(join(cwd, "runs")).filter((r) => r.step === "preflight_retry");
+    expect(retries.length).toBeGreaterThanOrEqual(3);
+    expect(retries[0]).toMatchObject({ outcome: "waiting", detail: expect.stringContaining("worker preflight attempt 1 failed") });
+    expect(clock.sleeps.length).toBe(retries.length);
     expect(web.calls.sonar).not.toContain(FABRIC); // only the Ollama reachability checks reached the fake fetch
     expect(git.calls).toEqual([]);
     expect(new FileGroupLedger(join(cwd, "state", "groups.json")).list()).toEqual([]);
@@ -173,18 +181,19 @@ describe("runShift with the real Fixer", () => {
     const cwd = mkdtempSync(join(tmpdir(), "nc-cli-fix-"));
     const git = fakeGit({ "-c": () => "1\t1\tsrc/file1.ts\n" });
     const io = { out: () => {}, err: () => {} };
+    const clock = fakeClock();
     const common = {
       cwd,
-      env: { TARGETS_FILE: join(ROOT, "targets.json"), RULES_FILE: join(ROOT, "rules.json") },
+      env: { TARGETS_FILE: join(ROOT, "targets.json"), RULES_FILE: join(ROOT, "rules.json"), MAX_WALL_CLOCK_HOURS: "1" },
       io,
       fetch: web.fetch,
-      now: () => new Date("2026-12-21T10:00:00Z"),
+      now: clock.date,
     };
     expect(await runCli(["shift", "--target", "Atharva2026/fabric.js", "--dry-run"], common)).toBe(0);
     expect(new FileGroupLedger(join(cwd, "state", "groups.json")).list()[0]!.state).toBe("queued");
 
     // A finished pass of the same date is reused by design, so the real run takes another date.
-    expect(await runCli(["shift", "--target", "Atharva2026/fabric.js", "--date", "2026-12-22", "--no-verify"], { ...common, shift: { git: git.git, worker: async () => FIXED } })).toBe(0);
+    expect(await runCli(["shift", "--target", "Atharva2026/fabric.js", "--date", "2026-12-22", "--no-verify"], { ...common, shift: { git: git.git, worker: async () => FIXED, now: clock.now, sleep: clock.sleep } })).toBe(0);
     expect(new FileGroupLedger(join(cwd, "state", "groups.json")).list()[0]!.state).toBe("verifying");
   });
 });

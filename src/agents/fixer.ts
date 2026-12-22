@@ -11,7 +11,8 @@ import type { LogEntry, RunLogger } from "../log/run-logger.js";
 import type { FetchLike } from "../sonar/client.js";
 import { StopSignal, type StopCheck } from "../state/guard.js";
 import { WORKER_FAILURE_PREFIX, type DiffStats, type FileGroupLedger, type GroupRecord } from "../state/ledger.js";
-import { classifyFailure, failureSummary, parseResult, parseTirionUsage, quotaWaitMs, type TirionUsage } from "../worker/answer.js";
+import type { Playbook } from "../playbook/playbook.js";
+import { classifyFailure, detectQuestion, failureSummary, parseResult, parseTirionUsage, quotaWaitMs, type TirionUsage } from "../worker/answer.js";
 import { ollamaReachable } from "../worker/ollama.js";
 import { answerPath, type WorkerList, type WorkerOutcome, type WorkerRunner, type WorkerSpec } from "../worker/profile.js";
 import type { WorkerStateStore } from "../worker/state.js";
@@ -54,7 +55,9 @@ export type FixerDeps = {
   rules: Pick<Rules, "maxLinesPerGroup" | "maxFilesPerGroup" | "ruleNames">;
   fetch: FetchLike;
   targets: readonly Target[];
-  config: Pick<Config, "backoffMinutes" | "fallbackAfterFailures" | "fallbackProbeMinutes" | "ollamaBaseUrl">;
+  config: Pick<Config, "backoffMinutes" | "fallbackAfterFailures" | "fallbackProbeMinutes" | "ollamaBaseUrl"> & Partial<Pick<Config, "fallbackPreflightTimeoutMs">>;
+  /** What earlier nights taught: hints for the task prompt and which rules to leave for last. */
+  playbook?: Pick<Playbook, "hints" | "fragileFiles" | "isDeprioritized">;
   /** Stops the run before a group when the disk is nearly full. */
   disk?: { low(step: string): Promise<boolean> };
   /** The budget guard and circuit breaker: checked before each group, each worker attempt and each backoff. */
@@ -80,6 +83,17 @@ const PROBE_TIMEOUT_MS = 5 * 60_000;
 /** The preflight prompt may take this long. */
 const PREFLIGHT_TIMEOUT_MS = 120_000;
 
+/** The fallback's preflight may take longer: the local model is slow on a cold start. */
+export const FALLBACK_PREFLIGHT_TIMEOUT_MS = 600_000;
+
+/** Questions a worker may put to nobody before the group is skipped. The first one is answered by the Fixer and retried. */
+const MAX_QUESTIONS = 2;
+
+/** The Fixer's own answer to a worker's question: nobody is there, so it decides conservatively. */
+export function autoAnswer(question: string): string {
+  return `You asked: "${question}"\nNobody is available to answer questions: this run is unattended. Do not ask again. Take the most conservative reading of the rules above and make the smallest change, or, if that is not possible, end with RESULT: could_not_fix and the reason.`;
+}
+
 /** A non-transient worker failure without a RESULT line is retried until this many runs failed in total. */
 export const MAX_WORKER_ATTEMPTS = 3;
 
@@ -94,13 +108,13 @@ const ANSWER_TEXT_MAX = 2500;
 
 const errorText = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
-type Final = "verifying" | "rejected" | "gave_up";
+type Final = "verifying" | "rejected" | "gave_up" | "skipped";
 
 type Attempt = {
   answer: { result: "fixed" | "could_not_fix"; explanation: string; text: string };
   spec: WorkerSpec;
   usage: TirionUsage;
-} | { failure: string; raw: string; spec: WorkerSpec; usage: TirionUsage };
+} | { failure: string; raw: string; spec: WorkerSpec; usage: TirionUsage; /** The worker kept asking questions nobody can answer: the group is skipped, not given up. */ skip?: true };
 
 type LogTarget = Pick<Target, "repo">;
 type PreflightRun = { ok: true } | { ok: false; transient: boolean; summary: string; raw: string; text: string };
@@ -140,7 +154,10 @@ export class Fixer implements FixerService {
     if (target === undefined) throw new Error(`fixer: unknown target ${targetRepo}`);
     const { ledger } = this.deps;
     // Groups a killed run left in `fixing` resume first, then the queue.
-    const work = [...ledger.list({ target: target.repo, state: "fixing" }), ...ledger.list({ target: target.repo, state: "queued" })].slice(0, limit);
+    const { playbook } = this.deps;
+    // Rules the playbook says rarely work go last (a stable sort keeps the triage order inside each part).
+    const queued = ledger.list({ target: target.repo, state: "queued" }).sort((a, b) => Number(playbook?.isDeprioritized(a.rule) ?? false) - Number(playbook?.isDeprioritized(b.rule) ?? false));
+    const work = [...ledger.list({ target: target.repo, state: "fixing" }), ...queued].slice(0, limit);
     const out: FixerOutput = { processed: 0, verifying: 0, rejected: 0, gaveUp: 0 };
     if (work.length > 0) await this.requireIdentity(target);
     for (const group of work) {
@@ -214,7 +231,8 @@ export class Fixer implements FixerService {
       const attempt = await this.runWorker(target, record, tree.path);
       rmSync(answerPath(tree.path, key), { force: true });
       if ("failure" in attempt) {
-        this.log(target, record, { step: "tirion_done", outcome: "failed", detail: attempt.failure, worker: attempt.spec.id, model: attempt.spec.model, ...this.usageFields(attempt.usage) });
+        this.log(target, record, { step: "tirion_done", outcome: attempt.skip === true ? "skipped" : "failed", detail: attempt.failure, worker: attempt.spec.id, model: attempt.spec.model, ...this.usageFields(attempt.usage) });
+        if (attempt.skip === true) return this.finish(target, record, "skipped", attempt.failure);
         return this.finish(target, record, "gave_up", `${WORKER_FAILURE_PREFIX}${attempt.failure}`);
       }
       record = ledger.update(key, {
@@ -354,7 +372,7 @@ export class Fixer implements FixerService {
     return { ok: true };
   }
 
-  private async finish(target: Target, record: GroupRecord, to: "rejected" | "gave_up", reason: string): Promise<Final> {
+  private async finish(target: Target, record: GroupRecord, to: "rejected" | "gave_up" | "skipped", reason: string): Promise<Final> {
     await this.deps.worktrees.finish(this.deps.ledger, target, record.key, to, reason);
     this.log(target, record, { step: "group_final", outcome: to, detail: reason });
     return to;
@@ -364,16 +382,24 @@ export class Fixer implements FixerService {
 
   /** Runs the worker until it gives a usable answer or fails for good. Transient failures wait and retry here. */
   private async runWorker(target: Target, record: GroupRecord, path: string, retry?: { reason: string; attempt: number }): Promise<Attempt> {
-    const { rules } = this.deps;
-    const prompt = buildTask({
-      repo: target.repo,
-      branch: target.branch,
-      group: record,
-      ...(rules.ruleNames?.[record.rule] === undefined ? {} : { ruleName: rules.ruleNames[record.rule] as string }),
-      guidelines: readGuidelines(path),
-      rules,
-      ...(retry === undefined ? {} : { retry }),
-    });
+    const { rules, playbook } = this.deps;
+    const hints = playbook?.hints(record.rule) ?? [];
+    const fragileFiles = playbook?.fragileFiles(record.files) ?? [];
+    const build = (answer?: string): string =>
+      buildTask({
+        repo: target.repo,
+        branch: target.branch,
+        group: record,
+        ...(rules.ruleNames?.[record.rule] === undefined ? {} : { ruleName: rules.ruleNames[record.rule] as string }),
+        guidelines: readGuidelines(path),
+        rules,
+        hints,
+        fragileFiles,
+        ...(answer === undefined ? {} : { autoAnswer: answer }),
+        ...(retry === undefined ? {} : { retry }),
+      });
+    let prompt = build();
+    let questions = 0;
     const maxAttempts = this.deps.maxAttempts ?? MAX_WORKER_ATTEMPTS;
     for (;;) {
       this.deps.guard?.assertRunning();
@@ -388,6 +414,18 @@ export class Fixer implements FixerService {
         this.log(target, record, { ...base, outcome: "ok", detail: `RESULT: ${parsed.result}${parsed.explanation === "" ? "" : ` — ${parsed.explanation}`}` });
         this.recordHealthy();
         return { answer: { result: parsed.result, explanation: parsed.explanation, text: outcome.answer.trim() }, spec, usage };
+      }
+      // A worker that asks a question gets the Fixer's own answer and one more try; a second question skips the group.
+      const question = outcome.status === "succeeded" ? detectQuestion(outcome.answer) : undefined;
+      if (question !== undefined) {
+        questions++;
+        this.recordHealthy();
+        this.log(target, record, { ...base, outcome: "question", detail: `the worker asked a question instead of answering` });
+        const reply = autoAnswer(question);
+        this.log(target, record, { step: "worker_question", outcome: questions >= MAX_QUESTIONS ? "skipped" : "answered", detail: `${question} | answered non-interactively: ${questions >= MAX_QUESTIONS ? "asked again, the group is skipped" : "take the most conservative reading, or end with could_not_fix"}`, worker: spec.id, model: spec.model });
+        if (questions >= MAX_QUESTIONS) return { failure: `the worker asked a question nobody can answer: ${question}`.slice(0, 500), raw: question, spec, usage, skip: true };
+        prompt = build(reply);
+        continue;
       }
       // No RESULT line (or a non-zero exit): an infrastructure failure, never a could_not_fix.
       const evidence = this.failureEvidence(outcome);
@@ -603,7 +641,8 @@ export class Fixer implements FixerService {
   }
 
   private async preflightRun(ctx: LogTarget, none: Pick<GroupRecord, "issueKeys">, spec: WorkerSpec, path: string): Promise<PreflightRun> {
-    const outcome = await this.runOnce(spec, "preflight", path, PROBE_PROMPT, PREFLIGHT_TIMEOUT_MS);
+    const timeoutMs = spec.id === "fallback" ? (this.deps.config.fallbackPreflightTimeoutMs ?? FALLBACK_PREFLIGHT_TIMEOUT_MS) : PREFLIGHT_TIMEOUT_MS;
+    const outcome = await this.runOnce(spec, "preflight", path, PROBE_PROMPT, timeoutMs);
     rmSync(answerPath(path, "preflight"), { force: true });
     const base = { step: "preflight", durationMs: outcome.durationMs, worker: spec.id, model: spec.model };
     if (this.answered(outcome)) {
