@@ -1,6 +1,6 @@
 import { comparisonSummary, type Comparison } from "./compare.js";
 import { fixSummary, formatDuration, type ReportData, type TimelineKind } from "./compute.js";
-import { countRows, money, num, type DiscordStatus } from "./render-md.js";
+import { INTERIM_NOTE, countRows, money, num, type DiscordStatus } from "./render-md.js";
 
 export function escapeHtml(text: string): string {
   return text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;");
@@ -63,6 +63,7 @@ export function renderHtml(data: ReportData, discord: DiscordStatus, comparison?
   h.push(
     `<p class="muted">${data.firstTime === undefined ? "The log has no records for this night." : `${escapeHtml(data.firstTime)} to ${escapeHtml(data.lastTime ?? "")} (${formatDuration(data.durationMs)}), from ${data.records} log records. Computed from the log and the ledger; nothing is estimated.`}</p>`,
   );
+  if (data.interim) h.push(`<p class="muted"><strong>${escapeHtml(INTERIM_NOTE)}</strong></p>`);
   h.push("<h2>What went wrong</h2>");
   if (data.wrong.length === 0) h.push('<div class="card fine">Nothing: the night had no early stop, crash, rejection, skip, give-up or wait.</div>');
   for (const s of data.wrong) h.push(`<div class="card wrong"><h3>${escapeHtml(s.title)}</h3>${list(s.items)}</div>`);

@@ -33,6 +33,8 @@ function table(head: string[], rows: string[][]): string[] {
 
 export type DiscordStatus = { state: "sent" | "skipped" | "failed"; detail: string };
 
+export const INTERIM_NOTE = "Interim report of a running shift: the shift has not ended, so these numbers are what the log holds so far.";
+
 /** The Markdown report. It opens with what went wrong. */
 export function renderMarkdown(data: ReportData, discord: DiscordStatus, comparison?: Comparison): string {
   const out: string[] = [`# Night shift report ${data.date}`, ""];
@@ -44,6 +46,7 @@ export function renderMarkdown(data: ReportData, discord: DiscordStatus, compari
     "## What went wrong",
     "",
   );
+  if (data.interim) out.splice(2, 0, INTERIM_NOTE, "");
   if (data.wrong.length === 0) {
     out.push("Nothing: the night had no early stop, crash, rejection, skip, give-up or wait.", "");
   }

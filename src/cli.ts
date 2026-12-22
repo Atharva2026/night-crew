@@ -7,6 +7,7 @@ import { RunLogger } from "./log/run-logger.js";
 import { installSignalReporter, type SignalProcess } from "./report/signals.js";
 import { reportNight, runShift, type ShiftControl, type ShiftOptions, type ShiftSummary } from "./shift.js";
 import { reportPaths, writeReport } from "./report/reporter.js";
+import { removeShiftLock, shiftIsRunning, type KillFn } from "./state/lock.js";
 import type { FetchLike } from "./sonar/client.js";
 
 export type CliIo = { out: (line: string) => void; err: (line: string) => void };
@@ -21,6 +22,8 @@ export type CliOptions = {
   dryRun?: boolean;
   /** Receives SIGINT and SIGTERM during a shift. Defaults to the real process. */
   proc?: SignalProcess;
+  /** Checks whether a pid is alive for `report`'s running-shift check. Defaults to `process.kill(pid, 0)`. */
+  kill?: KillFn;
   /** Seams for git, the worker, gh, the commands, the disk and waiting; tests inject fakes. */
   shift?: Partial<Pick<ShiftOptions, "git" | "worker" | "sleep" | "now" | "gh" | "commands" | "commandPath" | "freeBytes">>;
 };
@@ -142,6 +145,7 @@ export async function runCli(argv: string[], options: CliOptions = {}): Promise<
           logger,
           control,
           report: () => reportNight({ config, logger, ...(options.fetch ? { fetch: options.fetch } : {}) }, day),
+          unlock: () => removeShiftLock(config.stateDir),
         });
     let summary: ShiftSummary;
     try {
@@ -189,6 +193,7 @@ async function runReport(args: CliArgs, options: CliOptions, io: CliIo, cwd: str
     logger,
     secrets: [config.sonarToken],
     discord: args.noDiscord !== true,
+    running: shiftIsRunning(config.stateDir, date, options.kill),
     ...(options.fetch ? { fetch: options.fetch } : {}),
   });
   const paths = reportPaths(config.runsDir, date);

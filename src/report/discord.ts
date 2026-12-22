@@ -12,7 +12,8 @@ export function buildMessage(data: ReportData, link: string): string {
   const c = data.counts;
   const lines: string[] = [];
   const first = data.stops[0];
-  lines.push(first === undefined ? `Clocking out. Night shift ${data.date} is done.` : `Clocking out early. Night shift ${data.date}: ${STOP_LABEL[first.kind]}.`);
+  if (data.interim) lines.push(`Interim report: night shift ${data.date} is still running.`);
+  else lines.push(first === undefined ? `Clocking out. Night shift ${data.date} is done.` : `Clocking out early. Night shift ${data.date}: ${STOP_LABEL[first.kind]}.`);
   lines.push(`Fixed ${c.fixed} (tests green ${c.testsGreen.ok}/${c.testsGreen.total}, gate passed ${c.gatePassed.ok}/${c.gatePassed.total}), ${c.prsReady} PR${c.prsReady === 1 ? "" : "s"} ready for you to approve.`);
   const bad = [`${c.rejected} rejected`, `${c.skipped} skipped`, `${c.gaveUp} gave up`, `${c.regressions} regression${c.regressions === 1 ? "" : "s"}`];
   lines.push(`Not so good: ${bad.join(", ")}.`);

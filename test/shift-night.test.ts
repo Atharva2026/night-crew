@@ -68,6 +68,23 @@ describe("the unattended night", () => {
     expect(readFileSync(join(n.config.runsDir, `${DATE}-report.md`), "utf8")).toContain("first night, nothing to compare");
   });
 
+  it("holds the shift lock for the night and removes it when the wall clock ends it", async () => {
+    const web = fakeWeb({ issues: { [FABRIC]: [], [TRANSFORM]: [] } });
+    const seen: boolean[] = [];
+    const n = night({ hours: 1, web, worker: async () => FIXED });
+    const lock = join(n.config.stateDir, "shift.lock");
+    const clock = n.clock;
+    const sleep = clock.sleep;
+    clock.sleep = async (ms: number) => {
+      seen.push(existsSync(lock));
+      await sleep(ms);
+    };
+    await n.run();
+    expect(seen.length).toBeGreaterThan(0);
+    expect(seen.every(Boolean)).toBe(true);
+    expect(existsSync(lock)).toBe(false);
+  });
+
   it("falls back to the second target when the first fails, works it, and tries the first again later", async () => {
     const web = fakeWeb({ issues: { [FABRIC]: [sonarIssue(FABRIC, 1)], [TRANSFORM]: [sonarIssue(TRANSFORM, 1)] }, sonarFailures: { [FABRIC]: Infinity } });
     const n = night({ hours: 1, web, worker: async () => FIXED });
