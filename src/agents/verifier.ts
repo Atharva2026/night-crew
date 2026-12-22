@@ -74,6 +74,10 @@ type Final = "pr_open" | "gave_up" | "skipped" | "stopped";
 type Run = { target: Target; path: string; progress: VerifyProgress; record: GroupRecord; save: (patch: Partial<VerifyProgress>) => void };
 type LogContext = Pick<GroupRecord, "issueKeys">;
 
+/** Tries to reopen a PR the Verifier closed (each one already waits out network trouble), and the pause between two tries. */
+export const REOPEN_ATTEMPTS = 3;
+export const REOPEN_RETRY_MS = 5000;
+
 /** Seconds between two looks at the SonarQube PR analysis; the last value repeats. */
 export const SONAR_POLL_SECONDS = [30, 60, 120, 180, 300];
 
@@ -592,7 +596,7 @@ export class Verifier implements VerifierService {
     if (known !== undefined) {
       if (progress.sonar === undefined) {
         const current = await this.net(target, record, "gh pr view", () => this.client(target).viewPr(known.number));
-        await this.undraft(target, record, known, current.isDraft);
+        await this.undraft(target, record, known, current, progress, save);
       }
       return known;
     }
@@ -607,17 +611,56 @@ export class Verifier implements VerifierService {
     } else {
       pr = { number: existing.number, url: existing.url };
       this.log(target, record, { step: "pr_open", outcome: "found_existing", detail: pr.url });
-      if (progress.sonar === undefined) await this.undraft(target, record, pr, existing.isDraft);
+      // Saved first: the close and reopen below must find the PR again after a restart, even while it is closed.
+      ledger.update(record.key, { pr });
+      if (progress.sonar === undefined) await this.undraft(target, record, pr, existing, progress, save);
     }
     ledger.update(record.key, { pr });
     return pr;
   }
 
-  /** A PR opened by older code may still be a draft, which SonarQube Cloud never analyses: mark it ready before waiting. */
-  private async undraft(target: Target, record: GroupRecord, pr: { number: number; url: string }, isDraft: boolean): Promise<void> {
-    if (!isDraft) return;
+  /**
+   * A PR opened by older code may still be a draft, which SonarQube Cloud never analyses: mark it ready before
+   * waiting. SonarQube Cloud does not react to ready-for-review either, only to PR events, so a PR that was a draft
+   * and has no analysis yet is closed and reopened once. The progress records it (`needed`, then `done`), so a restart
+   * finishes a half-done reopen and never repeats a finished one. A PR the Verifier opened itself never gets here.
+   */
+  private async undraft(target: Target, record: GroupRecord, pr: { number: number; url: string }, current: { isDraft: boolean; state: string }, progress: VerifyProgress, save: (patch: Partial<VerifyProgress>) => void): Promise<void> {
+    if (progress.reopen === "needed") {
+      await this.reopenPr(target, record, pr, current.state, save);
+      return;
+    }
+    if (!current.isDraft || progress.reopen === "done") return;
     await this.net(target, record, "gh pr ready", () => this.client(target).markReady(pr.number));
     this.log(target, record, { step: "pr_open", outcome: "marked_ready", detail: `${pr.url} was a draft; marked ready for review so SonarQube Cloud analyses it` });
+    save({ reopen: "needed" });
+    await this.reopenPr(target, record, pr, "OPEN", save);
+  }
+
+  /**
+   * Closes the PR (when it is still open) and reopens it. The close alone never ends the step: a failing reopen is
+   * retried, and when it cannot be done the group is skipped as an infrastructure problem (the branch stays, the PR is
+   * not touched again, and the log says the PR is closed).
+   */
+  private async reopenPr(target: Target, record: GroupRecord, pr: { number: number; url: string }, state: string, save: (patch: Partial<VerifyProgress>) => void): Promise<void> {
+    if (state === "OPEN") await this.net(target, record, "gh pr close", () => this.client(target).closeQuietly(pr.number));
+    let lastError: unknown;
+    for (let attempt = 1; attempt <= REOPEN_ATTEMPTS; attempt++) {
+      try {
+        await this.net(target, record, "gh pr reopen", () => this.client(target).reopen(pr.number));
+        save({ reopen: "done" });
+        this.log(target, record, { step: "pr_open", outcome: "reopened", detail: `${pr.url} closed and reopened so SonarQube Cloud analyses it (it ignores ready-for-review)` });
+        return;
+      } catch (error) {
+        if (!(error instanceof InfraError)) throw error;
+        lastError = error;
+        this.log(target, record, { step: "pr_open", outcome: "reopen_failed", detail: `${pr.url} attempt ${attempt} of ${REOPEN_ATTEMPTS}: ${errorText(error).slice(0, 300)}` });
+        if (attempt < REOPEN_ATTEMPTS) await this.sleep(REOPEN_RETRY_MS);
+      }
+    }
+    const reason = errorText(lastError);
+    this.log(target, record, { step: "pr_open", outcome: "reopen_gave_up", detail: `${pr.url} is CLOSED and could not be reopened after ${REOPEN_ATTEMPTS} attempts (${reason.slice(0, 300)}); reopen it by hand. The branch is kept.` });
+    throw new InfraError(`pull request ${pr.url} was closed and could not be reopened: ${reason}`, "pr_reopen_failed");
   }
 
   /** Polls the PR analysis with backoff until it exists for the pushed commit, or the time is up (infrastructure, not the Fixer's fault). */

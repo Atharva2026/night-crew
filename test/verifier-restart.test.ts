@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { FIXED } from "./fixer-helpers.js";
 import { FABRIC } from "./git-helpers.js";
-import { CrashError, ISSUE, FILE, PROJECT, verifierHarness, type VerifierHarness, type VerifierHarnessOptions } from "./verifier-helpers.js";
+import { CrashError, draftHarness, ISSUE, FILE, PROJECT, verifierHarness, type VerifierHarness, type VerifierHarnessOptions } from "./verifier-helpers.js";
 
 /**
  * Kill/restart: the process dies at a step boundary (a fake throws `CrashError` at an armed point), a fresh
@@ -99,6 +99,45 @@ describe("Verifier: a kill at each step of a passing group", () => {
     expect(second.gh.count("pr ready")).toBe(1);
     expect(second.gh.prs[0]!.draft).toBe(false);
     expect(second.steps().indexOf("verifier:pr_open:marked_ready")).toBeLessThan(second.steps().indexOf("verifier:sonar_wait:analysed"));
+  });
+});
+
+describe("Verifier: a kill around the close and reopen of a draft PR", () => {
+  it("finishes a reopen interrupted after the close, without closing again", async () => {
+    const first = draftHarness();
+    first.crash.arm("pr reopen", "before", 1);
+    await expect(first.verifier.run(FABRIC.repo)).rejects.toBeInstanceOf(CrashError);
+    expect(first.gh.prs[0]!.state).toBe("CLOSED");
+    const second = verifierHarness({ restartOf: first });
+    expect(await second.verifier.run(FABRIC.repo)).toMatchObject({ prOpen: 1, skipped: 0 });
+    expect(second.gh.count("pr close")).toBe(1);
+    expect(second.gh.count("pr reopen")).toBe(2); // the killed call and the finishing one
+    expect(second.gh.prs[0]).toMatchObject({ state: "OPEN", draft: false });
+    expect(second.group()).toMatchObject({ state: "pr_open", pr: { number: 1 } });
+  });
+
+  it("does not close and reopen again after a restart once the reopen is saved", async () => {
+    const first = draftHarness();
+    first.crash.arm("log:verifier:sonar_wait", "before", 1);
+    await expect(first.verifier.run(FABRIC.repo)).rejects.toBeInstanceOf(CrashError);
+    expect(first.group().verify?.reopen).toBe("done");
+    const second = verifierHarness({ restartOf: first });
+    expect(await second.verifier.run(FABRIC.repo)).toMatchObject({ prOpen: 1 });
+    expect(second.gh.count("pr close")).toBe(1);
+    expect(second.gh.count("pr reopen")).toBe(1);
+    expect(second.gh.count("pr ready")).toBe(1);
+  });
+
+  it("does not repeat the reopen when the analysis already exists after a restart", async () => {
+    const first = draftHarness();
+    first.crash.arm("log:verifier:sonar_verdict", "before", 1);
+    await expect(first.verifier.run(FABRIC.repo)).rejects.toBeInstanceOf(CrashError);
+    // Even if the PR looked like a draft again, a group whose progress says the reopen is done is left alone.
+    first.gh.prs[0]!.draft = true;
+    const second = verifierHarness({ restartOf: first });
+    await second.verifier.run(FABRIC.repo);
+    expect(second.gh.count("pr close")).toBe(1);
+    expect(second.gh.count("pr reopen")).toBe(1);
   });
 });
 

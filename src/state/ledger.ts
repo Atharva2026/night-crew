@@ -52,6 +52,8 @@ export type VerifyProgress = {
   sonar?: SonarVerdict;
   bodyFinal?: boolean;
   ready?: boolean;
+  /** A draft PR was marked ready and must be closed and reopened so SonarQube Cloud sees a PR event: `needed` until the reopen worked, then `done` (never repeated). */
+  reopen?: "needed" | "done";
 };
 
 /** A Fixer retry in flight: the reason it was sent, and how far it got. */

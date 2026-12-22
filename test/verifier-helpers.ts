@@ -130,7 +130,13 @@ export class FakeGithub {
         const pr = byNumber();
         if (pr.state === "CLOSED") throw new GhError(args, "Pull request is already closed");
         pr.state = "CLOSED";
-        pr.comments.push(flag("--comment"));
+        if (args.includes("--comment")) pr.comments.push(flag("--comment"));
+        return "";
+      }
+      case "pr reopen": {
+        const pr = byNumber();
+        if (pr.state === "OPEN") throw new GhError(args, "Pull request is already open");
+        pr.state = "OPEN";
         return "";
       }
       default:
@@ -475,5 +481,14 @@ export function verifierHarness(options: VerifierHarnessOptions = {}) {
 }
 
 export type VerifierHarness = ReturnType<typeof verifierHarness>;
+
+/** A harness whose branch already has a draft PR #1 on the fork (opened by older code), with a passing analysis. */
+export function draftHarness(options: VerifierHarnessOptions = {}): VerifierHarness {
+  const h = verifierHarness(options);
+  h.passing(1);
+  h.gh.labels.add("night-shift");
+  h.gh.prs.push({ number: 1, url: "https://github.com/Atharva2026/fabric.js/pull/1", head: h.group().branch!, base: "master", title: "t", body: "", draft: true, state: "OPEN", labels: ["night-shift"], comments: [] });
+  return h;
+}
 
 export const answered = (text: string) => done(text);

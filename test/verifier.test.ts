@@ -1,11 +1,11 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { MAX_RETRIES, SONAR_POLL_SECONDS } from "../src/agents/verifier.js";
+import { MAX_RETRIES, REOPEN_ATTEMPTS, REOPEN_RETRY_MS, SONAR_POLL_SECONDS } from "../src/agents/verifier.js";
 import { GitError } from "../src/git/runner.js";
 import { FIXED, done } from "./fixer-helpers.js";
 import { FABRIC } from "./git-helpers.js";
-import { FILE, ISSUE, PASS_OUTPUT, PROJECT, TARGET, bad, ok, verifierHarness, type CommandScript } from "./verifier-helpers.js";
+import { FILE, ISSUE, PASS_OUTPUT, PROJECT, TARGET, bad, draftHarness, ok, verifierHarness, type CommandScript } from "./verifier-helpers.js";
 
 const MIN = 60_000;
 
@@ -94,6 +94,90 @@ describe("Verifier: a passing group", () => {
     expect(h.steps()).toEqual(expect.arrayContaining(["verifier:pr_open:found_existing", "verifier:pr_open:marked_ready", "verifier:sonar_wait:analysed", "verifier:pr_ready:ok"]));
     expect(h.steps().indexOf("verifier:pr_open:marked_ready")).toBeLessThan(h.steps().indexOf("verifier:sonar_wait:analysed"));
     expect(h.gh.prs[0]!.draft).toBe(false);
+  });
+
+  it("closes and reopens a resumed draft PR once it is ready, then waits for Sonar", async () => {
+    const h = draftHarness();
+    await h.verifier.run(FABRIC.repo);
+    const order = h.gh.calls.map((a) => a.slice(0, 2).join(" ")).filter((c) => ["pr ready", "pr close", "pr reopen"].includes(c));
+    expect(order).toEqual(["pr ready", "pr close", "pr reopen"]);
+    const close = h.gh.calls.find((a) => a[1] === "close")!;
+    expect(close).toEqual(["pr", "close", "1", "--repo", FABRIC.repo]);
+    expect(h.gh.prs[0]).toMatchObject({ draft: false, state: "OPEN", comments: [] });
+    expect(h.group().state).toBe("pr_open");
+    expect(h.group().verify?.reopen).toBe("done");
+    const steps = h.steps();
+    expect(steps.indexOf("verifier:pr_open:marked_ready")).toBeLessThan(steps.indexOf("verifier:pr_open:reopened"));
+    expect(steps.indexOf("verifier:pr_open:reopened")).toBeLessThan(steps.indexOf("verifier:sonar_wait:analysed"));
+    const row = h.rows().find((r) => r.outcome === "reopened")!;
+    expect(row).toMatchObject({ step: "pr_open", detail: "https://github.com/Atharva2026/fabric.js/pull/1 closed and reopened so SonarQube Cloud analyses it (it ignores ready-for-review)" });
+    expect([...h.gh.repos]).toEqual([FABRIC.repo]);
+  });
+
+  it("does not close or reopen a normal PR the Verifier opened itself", async () => {
+    const h = verifierHarness();
+    h.passing(1);
+    await h.verifier.run(FABRIC.repo);
+    expect(h.gh.count("pr create")).toBe(1);
+    expect(h.gh.count("pr close")).toBe(0);
+    expect(h.gh.count("pr reopen")).toBe(0);
+    expect(h.group().verify?.reopen).toBeUndefined();
+  });
+
+  it("does not close or reopen a resumed PR that is already ready", async () => {
+    const h = draftHarness();
+    h.gh.prs[0]!.draft = false;
+    await h.verifier.run(FABRIC.repo);
+    expect(h.gh.count("pr close")).toBe(0);
+    expect(h.gh.count("pr reopen")).toBe(0);
+    expect(h.group().state).toBe("pr_open");
+  });
+
+  it("retries a reopen that fails once and still reaches the Sonar wait", async () => {
+    const h = draftHarness();
+    h.gh.failNext("pr reopen", "HTTP 502: bad gateway");
+    await h.verifier.run(FABRIC.repo);
+    expect(h.gh.count("pr reopen")).toBe(2);
+    expect(h.gh.count("pr close")).toBe(1);
+    expect(h.gh.prs[0]).toMatchObject({ state: "OPEN", draft: false });
+    expect(h.group().state).toBe("pr_open");
+    expect(h.steps()).toEqual(expect.arrayContaining(["verifier:network_wait:waiting_for_network", "verifier:pr_open:reopened", "verifier:sonar_wait:analysed"]));
+  });
+
+  it("retries a reopen that fails with a permanent error", async () => {
+    const h = draftHarness();
+    h.gh.failNext("pr reopen", "GraphQL: something odd", 2);
+    await h.verifier.run(FABRIC.repo);
+    expect(h.steps().filter((s) => s === "verifier:pr_open:reopen_failed")).toHaveLength(2);
+    expect(h.gh.count("pr reopen")).toBe(3);
+    expect(h.gh.prs[0]!.state).toBe("OPEN");
+    expect(h.group().state).toBe("pr_open");
+    expect(h.sleeps).toContain(REOPEN_RETRY_MS);
+  });
+
+  it("skips the group as infrastructure, keeps the branch and never gives up when the reopen fails for good", async () => {
+    const h = draftHarness();
+    h.gh.failNext("pr reopen", "GraphQL: something odd", 99);
+    const out = await h.verifier.run(FABRIC.repo);
+    expect(out).toMatchObject({ processed: 1, prOpen: 0, gaveUp: 0, skipped: 1 });
+    expect(h.group()).toMatchObject({ state: "skipped" });
+    expect(h.group().abandon?.reason).toContain("pr_reopen_failed");
+    expect(h.gh.count("pr reopen")).toBe(REOPEN_ATTEMPTS);
+    expect(h.repo.deletes).toEqual([]);
+    expect(h.gh.prs[0]!.comments).toEqual([]);
+    expect(h.steps()).toContain("verifier:pr_open:reopen_gave_up");
+    expect(h.rows().find((r) => r.outcome === "reopen_gave_up")!.detail).toMatch(/is CLOSED and could not be reopened/);
+    expect(h.steps()).not.toContain("verifier:sonar_wait:analysed");
+  });
+
+  it("skips the group when the close itself fails, without reopening", async () => {
+    const h = draftHarness();
+    h.gh.failNext("pr close", "GraphQL: not allowed");
+    const out = await h.verifier.run(FABRIC.repo);
+    expect(out).toMatchObject({ skipped: 1, gaveUp: 0 });
+    expect(h.gh.count("pr reopen")).toBe(0);
+    expect(h.gh.prs[0]!.state).toBe("OPEN");
+    expect(h.repo.deletes).toEqual([]);
   });
 
   it("reuses an open PR it finds for the branch instead of opening a second one", async () => {
