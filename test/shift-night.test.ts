@@ -5,7 +5,8 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { RunLogger } from "../src/log/run-logger.js";
 import { Playbook } from "../src/playbook/playbook.js";
-import { runShift, type ShiftOptions } from "../src/shift.js";
+import { runShift, type ShiftControl, type ShiftOptions } from "../src/shift.js";
+import type { WorkerOutcome } from "../src/worker/profile.js";
 import { FileGroupLedger } from "../src/state/ledger.js";
 import type { NightDoc } from "../src/state/night.js";
 import { FIXED, done, failed } from "./fixer-helpers.js";
@@ -50,6 +51,15 @@ function night(options: { hours: number; web: ReturnType<typeof fakeWeb>; worker
     });
   return { dir, clock, config, run, announced, ledger: () => new FileGroupLedger(join(config.stateDir, "groups.json")), rows: () => readJsonl(config.runsDir) };
 }
+
+/** Up to nine issues of the first target, each in its own file (the night's fake git reads the file from the prompt). */
+const manyIssues = (n: number) => Array.from({ length: n }, (_, i) => sonarIssue(FABRIC, i + 1, { component: `${FABRIC}:src/file${i + 1}.ts` }));
+
+/** A worker that answers from a script, one entry per fix attempt ("bad" cannot fix the group); it fixes once the script is used up. */
+const scripted = (script: ("bad" | "good")[], calls: { n: number } = { n: 0 }) => async (): Promise<WorkerOutcome> => ((script[calls.n++] ?? "good") === "bad" ? done("RESULT: could_not_fix — too hard") : FIXED);
+
+/** The outcomes of the circuit breaker's log lines, in order. */
+const breaker = (n: { rows: () => Record<string, unknown>[] }): unknown[] => n.rows().filter((r) => r.step === "circuit_breaker").map((r) => r.outcome);
 
 const nightDoc = (config: { stateDir: string }): NightDoc => JSON.parse(readFileSync(join(config.stateDir, `night-${DATE}.json`), "utf8")) as NightDoc;
 
@@ -105,15 +115,17 @@ describe("the unattended night", () => {
     expect(n.ledger().list().map((g) => [g.target, g.state])).toEqual([["Atharva2026/fabric.js", "verifying"]]);
   });
 
-  it("stops at the circuit breaker, writes the report with the reason, and leaves the night resumable", async () => {
+  it("cools the breaker down once, then stops for good when two different groups fail after it, writes the report with the reason, and leaves the night resumable", async () => {
     const issues = [1, 2, 3, 4, 5].map((i) => sonarIssue(FABRIC, i, { component: `${FABRIC}:src/file${i}.ts` }));
     const web = fakeWeb({ issues: { [FABRIC]: issues, [TRANSFORM]: [] } });
     const n = night({ hours: 5, web, worker: async () => done("RESULT: could_not_fix — too hard"), config: { circuitBreakerFailures: 3 } });
     const summary = await n.run();
     expect(summary.guardStop?.reason).toBe("circuit_breaker");
-    expect(n.ledger().list({ state: "gave_up" })).toHaveLength(3);
-    expect(n.ledger().list({ state: "queued" })).toHaveLength(2);
-    expect(n.clock.sleeps).toEqual([]); // it stops at once, it does not wait out the night
+    // three groups trip it, it cools down for 15 minutes, and the next two (different) groups fail in a row: final
+    expect(n.ledger().list({ state: "gave_up" })).toHaveLength(5);
+    expect(n.ledger().list({ state: "queued" })).toHaveLength(0);
+    expect(n.clock.sleeps).toEqual([15 * MIN]); // the final stop does not wait out the night
+    expect(n.rows().filter((r) => r.step === "circuit_breaker").map((r) => r.outcome)).toEqual(["cooling_down", "half_open", "stopped"]);
     const md = readFileSync(join(n.config.runsDir, `${DATE}-report.md`), "utf8");
     expect(md).toContain("### The run stopped early");
     expect(md).toContain("## Tonight vs last night");
@@ -121,7 +133,99 @@ describe("the unattended night", () => {
     expect(n.rows().filter((r) => r.step === "shift_end").at(-1)).toMatchObject({ outcome: "stopped", detail: "circuit_breaker" });
     // the playbook learned from the three groups, once
     const book = await Playbook.open(n.config.playbookFile!);
-    expect(book.rule("typescript:S7773")).toMatchObject({ attempts: 3, successes: 0 });
+    expect(book.rule("typescript:S7773")).toMatchObject({ attempts: 5, successes: 0 });
+  });
+
+  it("cools down, goes half-open, and a group that succeeds closes the breaker again", async () => {
+    const web = fakeWeb({ issues: { [FABRIC]: manyIssues(6), [TRANSFORM]: [] } });
+    const n = night({ hours: 3, web, worker: scripted(["bad", "bad", "bad"]), config: { circuitBreakerFailures: 3 } });
+    const summary = await n.run();
+    expect(summary.guardStop?.reason).toBe("wall_clock");
+    expect(n.clock.sleeps[0]).toBe(15 * MIN);
+    expect(n.ledger().list({ state: "gave_up" })).toHaveLength(3);
+    expect(n.ledger().list({ state: "verifying" })).toHaveLength(3);
+    expect(breaker(n)).toEqual(["cooling_down", "half_open", "closed"]);
+    expect(nightDoc(n.config).status).toBe("finished");
+  });
+
+  it("ends the night for good at the third trip, after two cool-downs of 15 minutes", async () => {
+    const web = fakeWeb({ issues: { [FABRIC]: manyIssues(8), [TRANSFORM]: [] } });
+    const n = night({ hours: 5, web, worker: scripted(["bad", "bad", "good", "bad", "bad", "good", "bad", "bad"]), config: { circuitBreakerFailures: 2 } });
+    const summary = await n.run();
+    expect(summary.guardStop).toMatchObject({ reason: "circuit_breaker", detail: expect.stringContaining("trip 3 of 3 tonight, stopping for good") });
+    expect(n.clock.sleeps).toEqual([15 * MIN, 15 * MIN]);
+    expect(breaker(n)).toEqual(["cooling_down", "half_open", "closed", "cooling_down", "half_open", "closed", "stopped"]);
+    expect(n.ledger().list({ state: "gave_up" })).toHaveLength(6);
+    expect(n.ledger().list({ state: "verifying" })).toHaveLength(2);
+    expect(nightDoc(n.config).status).toBe("running"); // a breaker stop leaves the night resumable
+  });
+
+  it("a SIGINT during a cool-down ends the night at once, without going half-open or touching another group", async () => {
+    const web = fakeWeb({ issues: { [FABRIC]: manyIssues(6), [TRANSFORM]: [] } });
+    const control: ShiftControl = {};
+    const calls = { n: 0 };
+    const sleeping: number[] = [];
+    const n: ReturnType<typeof night> = night({
+      hours: 5,
+      web,
+      worker: scripted(["bad", "bad", "bad"], calls),
+      config: { circuitBreakerFailures: 3 },
+      extra: {
+        control,
+        sleep: async (ms: number) => {
+          sleeping.push(ms);
+          control.guard!.requestStop("received SIGINT"); // the handler of the CLI does this and then exits
+          await n.clock.sleep(ms);
+        },
+      },
+    });
+    const summary = await n.run();
+    expect(summary.guardStop?.reason).toBe("signal");
+    expect(sleeping).toEqual([15 * MIN]);
+    expect(calls.n).toBe(3);
+    expect(breaker(n)).toEqual(["cooling_down"]);
+    expect(n.rows().some((r) => r.step === "signal" && r.outcome === "stopped")).toBe(true);
+    expect(n.ledger().list({ state: "queued" })).toHaveLength(3);
+    expect(nightDoc(n.config).status).toBe("running");
+  });
+
+  it("keeps the trip count across a restart, and a restart during a cool-down waits out the rest before it asks a worker anything", async () => {
+    const web = fakeWeb({ issues: { [FABRIC]: manyIssues(6), [TRANSFORM]: [] } });
+    const calls = { n: 0 };
+    let killed = false;
+    const n: ReturnType<typeof night> = night({
+      hours: 5,
+      web,
+      worker: scripted(["bad", "bad", "good", "bad", "bad", "good"], calls),
+      config: { circuitBreakerFailures: 2 },
+      extra: {
+        sleep: async (ms: number) => {
+          if (!killed) {
+            killed = true;
+            throw new Error("killed in the cool-down"); // the process dies; the clock does not move
+          }
+          await n.clock.sleep(ms);
+        },
+      },
+    });
+    await expect(n.run()).rejects.toThrow("killed in the cool-down");
+    const guardDoc = () => JSON.parse(readFileSync(join(n.config.stateDir, `guard-${DATE}.json`), "utf8")) as { trips: number; cooldown?: { trip: number } };
+    expect(guardDoc()).toMatchObject({ trips: 1, cooldown: { trip: 1 } });
+    const before = n.rows().length;
+
+    const summary = await n.run();
+    expect(summary.guardStop?.reason).toBe("wall_clock");
+    const rows = n.rows().slice(before);
+    const first = rows.findIndex((r) => r.step === "night_sleep");
+    expect(first).toBeGreaterThanOrEqual(0);
+    expect(rows.findIndex((r) => r.step === "preflight")).toBeGreaterThan(first);
+    expect(n.clock.sleeps[0]).toBe(15 * MIN);
+    const trips = n.rows().filter((r) => r.step === "circuit_breaker" && r.outcome === "cooling_down");
+    expect(trips.map((r) => String(r.detail).slice(0, 9))).toEqual(["trip 1 of", "trip 2 of"]);
+    expect(guardDoc().trips).toBe(2);
+    expect(calls.n).toBe(6);
+    expect(n.ledger().list({ state: "gave_up" })).toHaveLength(4);
+    expect(n.ledger().list({ state: "verifying" })).toHaveLength(2);
   });
 
   it("waits for the announced quota reset (plus two minutes), then finishes the same group", async () => {

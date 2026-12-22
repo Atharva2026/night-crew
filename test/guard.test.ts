@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { RunLogger, type LogEntry } from "../src/log/run-logger.js";
 import { runShift } from "../src/shift.js";
-import { ShiftGuard, StopSignal, classifyRecord, type GuardLimits } from "../src/state/guard.js";
+import { ShiftGuard, StopSignal, classifyRecord, type CooldownOptions, type GuardLimits } from "../src/state/guard.js";
 import { FileGroupLedger } from "../src/state/ledger.js";
 import { FIXED, done, failed, harness } from "./fixer-helpers.js";
 import { fakeGit } from "./git-helpers.js";
@@ -12,15 +12,16 @@ import { fakeWeb, readJsonl, rules, sonarIssue, targets, tmpConfig } from "./hel
 
 const LIMITS: GuardLimits = { maxCostUsd: 1, breakerFailures: 3, maxWallClockMs: 3_600_000 };
 
-function setup(limits: Partial<GuardLimits> = {}, dir = mkdtempSync(join(tmpdir(), "nc-guard-"))) {
+function setup(limits: Partial<GuardLimits> = {}, dir = mkdtempSync(join(tmpdir(), "nc-guard-")), cooldown?: CooldownOptions) {
   let clock = Date.parse("2026-12-21T22:00:00Z");
   const logger = new RunLogger(join(dir, "runs"), () => new Date(clock));
-  const guard = new ShiftGuard({ path: join(dir, "guard.json"), logger, limits: { ...LIMITS, ...limits }, now: () => clock });
+  const cool = cooldown === undefined ? {} : { cooldown };
+  const guard = new ShiftGuard({ path: join(dir, "guard.json"), logger, limits: { ...LIMITS, ...limits }, ...cool, now: () => clock });
   guard.start();
   const log = (entry: Partial<LogEntry> & Pick<LogEntry, "step" | "outcome">) => logger.log({ agent: "fixer", target: "a/b", ...entry });
   return { dir, guard, logger, log, advance: (ms: number) => void (clock += ms), clock: () => clock, restart: (more: Partial<GuardLimits> = {}) => {
     guard.close();
-    const next = new ShiftGuard({ path: join(dir, "guard.json"), logger, limits: { ...LIMITS, ...limits, ...more }, now: () => clock });
+    const next = new ShiftGuard({ path: join(dir, "guard.json"), logger, limits: { ...LIMITS, ...limits, ...more }, ...cool, now: () => clock });
     next.start();
     return next;
   } };
@@ -158,6 +159,173 @@ describe("ShiftGuard", () => {
     s.guard.close();
     fail(s.log, 5);
     expect(s.guard.failureStreak).toBe(0);
+  });
+});
+
+describe("ShiftGuard circuit breaker with cool-downs", () => {
+  const COOL: CooldownOptions = { ms: 15 * 60_000 };
+  const cool = (limits: Partial<GuardLimits> = {}) => setup({ breakerFailures: 5, ...limits }, undefined, COOL);
+  type S = ReturnType<typeof setup>;
+  /** One group that fails `attempts` times (attempts and retries), as the Fixer logs it. */
+  const badGroup = (s: S, key: string, attempts = 3) => {
+    for (let i = 0; i < attempts; i++) s.log({ step: "tirion_run", outcome: "failed", detail: `boom ${key}`, issueKeys: [key] });
+  };
+  const goodGroup = (s: S, key: string) => s.log({ step: "committed", outcome: "ok", detail: "abc: fix", issueKeys: [key] });
+  const trips = (s: S, n: number, from = 0) => {
+    for (let i = 0; i < n; i++) badGroup(s, `g${from + i}`, 1);
+  };
+  const events = (s: S, outcome: string) => readJsonl(join(s.dir, "runs")).filter((r) => r.step === "circuit_breaker" && r.outcome === outcome);
+
+  it("counts a group once however many attempts it takes: two bad groups with retries do not trip", () => {
+    const s = cool();
+    badGroup(s, "a", 3);
+    badGroup(s, "b", 3);
+    expect(s.guard.failureStreak).toBe(2);
+    expect(s.guard.stopReason()).toBeUndefined();
+    expect(s.guard.cooldown()).toBeUndefined();
+    expect(s.guard.trips).toBe(0);
+  });
+
+  it("trips on five different bad groups and cools down instead of ending the night", () => {
+    const s = cool();
+    trips(s, 4);
+    expect(s.guard.cooldown()).toBeUndefined();
+    badGroup(s, "g4", 1);
+    const info = s.guard.cooldown();
+    expect(info).toMatchObject({ trip: 1, resumeAt: s.clock() + COOL.ms });
+    expect(info?.detail).toContain("5 failures in a row (limit 5)");
+    // everything stops at once while it cools down, but the night is not over
+    expect(s.guard.stopReason()).toMatchObject({ reason: "circuit_breaker" });
+    expect(() => s.guard.assertRunning()).toThrow(StopSignal);
+    expect(events(s, "cooling_down")).toHaveLength(1);
+    expect(events(s, "stopped")).toHaveLength(0);
+    expect(s.guard.failureStreak).toBe(0);
+  });
+
+  it("goes half-open after the cool-down, and a success closes the breaker", () => {
+    const s = cool();
+    trips(s, 5);
+    s.advance(COOL.ms);
+    s.guard.endCooldown();
+    expect(s.guard.cooldown()).toBeUndefined();
+    expect(s.guard.stopReason()).toBeUndefined();
+    expect(s.guard.halfOpen).toBe(true);
+    expect(s.guard.generation).toBe(1);
+    expect(events(s, "half_open")).toHaveLength(1);
+    goodGroup(s, "ok1");
+    expect(s.guard.halfOpen).toBe(false);
+    expect(events(s, "closed")).toHaveLength(1);
+    expect(s.guard.trips).toBe(1);
+    // closed again: it takes five more bad groups to trip
+    trips(s, 4, 10);
+    expect(s.guard.cooldown()).toBeUndefined();
+  });
+
+  it("half-open: one bad group with all its retries is not enough, two different bad groups end the night for good", () => {
+    const s = cool();
+    trips(s, 5);
+    s.advance(COOL.ms);
+    s.guard.endCooldown();
+    badGroup(s, "h1", 3);
+    expect(s.guard.stopReason()).toBeUndefined();
+    badGroup(s, "h2", 1);
+    const stop = s.guard.stopReason();
+    expect(stop).toMatchObject({ reason: "circuit_breaker", detail: expect.stringContaining("2 different groups failed in a row after the cool-down") });
+    expect(s.guard.cooldown()).toBeUndefined();
+    expect(events(s, "stopped")).toHaveLength(1);
+  });
+
+  it("half-open: a success between two bad groups starts the count again", () => {
+    const s = cool();
+    trips(s, 5);
+    s.advance(COOL.ms);
+    s.guard.endCooldown();
+    badGroup(s, "h1");
+    goodGroup(s, "ok");
+    badGroup(s, "h2");
+    expect(s.guard.stopReason()).toBeUndefined();
+  });
+
+  it("the third trip of a night is final", () => {
+    const s = cool();
+    trips(s, 5);
+    expect(s.guard.cooldown()?.trip).toBe(1);
+    s.advance(COOL.ms);
+    s.guard.endCooldown();
+    goodGroup(s, "ok1"); // closes the breaker, the trip count stays
+    trips(s, 5, 10);
+    expect(s.guard.cooldown()?.trip).toBe(2);
+    s.advance(COOL.ms);
+    s.guard.endCooldown();
+    goodGroup(s, "ok2");
+    trips(s, 5, 20);
+    expect(s.guard.cooldown()).toBeUndefined();
+    expect(s.guard.stopReason()).toMatchObject({ reason: "circuit_breaker", detail: expect.stringContaining("trip 3 of 3 tonight, stopping for good") });
+    expect(events(s, "cooling_down")).toHaveLength(2);
+  });
+
+  it("keeps the trip count and a pending cool-down across a restart, and a person restarting after the final stop begins again", () => {
+    const s = cool();
+    trips(s, 5);
+    expect(s.guard.trips).toBe(1);
+    s.advance(60_000);
+    const again = s.restart();
+    expect(again.trips).toBe(1);
+    expect(again.cooldown()).toMatchObject({ trip: 1, resumeAt: Date.parse("2026-12-21T22:00:00Z") + COOL.ms });
+    // the restarted process does not hold anything until the shift loop takes the cool-down up
+    expect(again.stopReason()).toBeUndefined();
+    again.close();
+
+    const done3 = cool();
+    trips(done3, 5);
+    for (const [from, key] of [[10, "x"], [20, "y"]] as const) {
+      done3.advance(COOL.ms);
+      done3.guard.endCooldown();
+      goodGroup(done3, key);
+      trips(done3, 5, from);
+    }
+    expect(done3.guard.stopReason()?.reason).toBe("circuit_breaker");
+    expect(done3.guard.trips).toBe(3);
+    expect(done3.restart().trips).toBe(0);
+  });
+
+  it("drops a cool-down found on disk when the night is not an unattended one", () => {
+    const s = cool();
+    trips(s, 5);
+    s.guard.close();
+    const plain = new ShiftGuard({ path: join(s.dir, "guard.json"), logger: s.logger, limits: { ...LIMITS, breakerFailures: 5 }, now: s.clock });
+    plain.start();
+    expect(plain.cooldown()).toBeUndefined();
+    expect(plain.trips).toBe(0);
+    plain.close();
+  });
+
+  it("a signal, the budget or the wall clock ends a cool-down at once", () => {
+    const sig = cool();
+    trips(sig, 5);
+    expect(sig.guard.requestStop("received SIGINT").reason).toBe("signal");
+    expect(sig.guard.cooldown()).toBeUndefined();
+    sig.guard.endCooldown(); // nothing to end any more
+    expect(sig.guard.halfOpen).toBe(true);
+    expect(sig.guard.stopReason()?.reason).toBe("signal");
+
+    const wall = cool({ maxWallClockMs: 3_600_000 });
+    trips(wall, 5);
+    wall.advance(2 * 3_600_000);
+    expect(wall.guard.cooldown()).toBeUndefined();
+    expect(wall.guard.stopReason()?.reason).toBe("wall_clock");
+
+    const budget = cool({ maxCostUsd: 1 });
+    trips(budget, 5);
+    budget.log({ step: "tirion_run", outcome: "ok", cost: 2 });
+    expect(budget.guard.cooldown()).toBeUndefined();
+    expect(budget.guard.stopReason()?.reason).toBe("budget");
+  });
+
+  it("counts infrastructure failures without a group every time", () => {
+    const s = cool({ breakerFailures: 3 });
+    for (let i = 0; i < 3; i++) s.log({ agent: "verifier", step: "infra", outcome: "skipped" });
+    expect(s.guard.cooldown()?.trip).toBe(1);
   });
 });
 

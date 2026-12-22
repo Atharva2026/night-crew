@@ -71,6 +71,23 @@ describe("loadConfig", () => {
     expect(() => loadConfig({ CLI_WORKER: "x" })).toThrow(/CLI_WORKER/);
   });
 
+  it("reads the batch size and the circuit breaker cool-down, with their defaults", () => {
+    const d = loadConfig({}, "/w");
+    expect(d.fixBatchSize).toBe(10);
+    expect(d.circuitBreakerCooldownMs).toBe(15 * 60_000);
+    const c = loadConfig({ FIX_BATCH_SIZE: " 4 ", CIRCUIT_BREAKER_COOLDOWN_MINUTES: "0.5" }, "/w");
+    expect(c.fixBatchSize).toBe(4);
+    expect(c.circuitBreakerCooldownMs).toBe(30_000);
+  });
+
+  it.each(["0", "-3", "2.5", "ten", "NaN", "Infinity"])("rejects FIX_BATCH_SIZE=%s", (value) => {
+    expect(() => loadConfig({ FIX_BATCH_SIZE: value }, "/w")).toThrow(/FIX_BATCH_SIZE/);
+  });
+
+  it.each(["0", "-1", "soon"])("rejects CIRCUIT_BREAKER_COOLDOWN_MINUTES=%s", (value) => {
+    expect(() => loadConfig({ CIRCUIT_BREAKER_COOLDOWN_MINUTES: value }, "/w")).toThrow(/CIRCUIT_BREAKER_COOLDOWN_MINUTES/);
+  });
+
   it("reads a dotenv file and treats a missing one as empty", () => {
     const dir = mkdtempSync(join(tmpdir(), "nc-env-"));
     const file = join(dir, ".env");
