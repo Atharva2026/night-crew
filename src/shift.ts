@@ -267,6 +267,12 @@ async function runShiftBody(options: ShiftOptions, guard: ShiftGuard | undefined
       const keys = ledger.requeueWorkerFailures(targets.map((t) => t.repo));
       logger.log({ agent: "shift", target: "-", step: "retry_gave_up", outcome: "requeued", detail: `${keys.length} group(s) that gave up on a worker failure are queued again` });
     }
+    if (options.dryRun) {
+      logger.log({ agent: "shift", target: "-", step: "retry_sonar_timeouts", outcome: "dry_run", detail: "no group was requeued" });
+    } else {
+      const keys = ledger.requeueSonarTimeouts(targets.map((t) => t.repo));
+      logger.log({ agent: "shift", target: "-", step: "retry_sonar_timeouts", outcome: "requeued", detail: `${keys.length} group(s) skipped on a SonarQube analysis timeout are verified again` });
+    }
   }
   if (playbook !== undefined) {
     // A group that finished while the last process died before the playbook heard of it is counted now, once.

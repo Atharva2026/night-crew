@@ -6,7 +6,7 @@ import type { Target } from "../config/targets.js";
 import type { GitRunner } from "../git/runner.js";
 import { GitError } from "../git/runner.js";
 import type { WorktreeManager } from "../git/worktrees.js";
-import { BASELINE_KEY } from "../git/worktrees.js";
+import { BASELINE_KEY, CommitNotFoundError } from "../git/worktrees.js";
 import { GhError, GithubClient, type GhRunner } from "../github/gh.js";
 import type { LogEntry, RunLogger } from "../log/run-logger.js";
 import { SonarApiError } from "../sonar/client.js";
@@ -311,7 +311,14 @@ export class Verifier implements VerifierService {
   /** The group's worktree, rebuilt at the recorded commit when it is gone (never from the default branch). */
   private async ensureWorktree(target: Target, record: GroupRecord): Promise<string> {
     const path = this.deps.worktrees.path(target, record.key);
-    if (!existsSync(path)) await this.net(target, record, "worktree rebuild", () => this.deps.worktrees.create(target, record, record.commit));
+    if (!existsSync(path)) {
+      try {
+        await this.net(target, record, "worktree rebuild", () => this.deps.worktrees.create(target, record, record.commit));
+      } catch (error) {
+        if (error instanceof CommitNotFoundError) throw new InfraError(error.message, "commit_missing");
+        throw error;
+      }
+    }
     return path;
   }
 

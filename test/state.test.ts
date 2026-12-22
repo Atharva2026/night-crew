@@ -101,6 +101,7 @@ describe("FileGroupLedger", () => {
     expect(() => ledger.transition("zz", "fixing")).toThrow(/unknown group/);
     ledger.transition("k", "skipped", "too big");
     expect(() => ledger.transition("k", "queued")).toThrow(/illegal/);
+    expect(() => ledger.transition("k", "pr_open")).toThrow(/illegal/);
   });
 
   it("requeues only groups that gave up on a worker failure, and clears their progress", () => {
@@ -121,6 +122,51 @@ describe("FileGroupLedger", () => {
     expect(ledger.get("c")!.state).toBe("gave_up");
     expect(ledger.get("o")!.state).toBe("gave_up");
     expect(ledger.requeueWorkerFailures()).toEqual(["o"]);
+  });
+
+  it("requeues only groups skipped on a Sonar analysis timeout to verifying, keeping the fix and clearing the final state and Sonar progress", () => {
+    const ledger = new FileGroupLedger(join(tmp(), "g.json"));
+    const keys = ["t", "i", "o", "q"];
+    for (const k of keys) ledger.enqueue(k === "o" ? { ...group(k), target: "x/y" } : group(k));
+    for (const k of keys.slice(0, 3)) ledger.transition(k, "fixing");
+    ledger.update("t", {
+      step: "committed",
+      branch: "night-crew/s1/x-ts-t",
+      commit: "abc123",
+      diff: { files: [{ path: "x.ts", added: 1, deleted: 1 }], lines: 2 },
+      worker: { id: "primary", model: "m" },
+      usage: { cost: 0.5 },
+      pr: { number: 7, url: "https://github.com/a/b/pull/7" },
+      verify: { sha: "abc123", diffOk: true, installOk: true, pushed: true, sonar: { gate: "ERROR", stillOpen: ["i1"], newIssues: [] }, bodyFinal: true, ready: true },
+      abandon: { state: "skipped", reason: "sonar_analysis_timeout: no analysis" },
+    });
+    ledger.transition("t", "verifying");
+    ledger.transition("t", "skipped", "sonar_analysis_timeout: SonarQube Cloud did not analyse pull request #7");
+    ledger.transition("i", "skipped", "install_failed: boom");
+    ledger.transition("o", "skipped", "sonar_analysis_timeout: other target");
+
+    expect(ledger.requeueSonarTimeouts(["a/b"])).toEqual(["t"]);
+    const t = ledger.get("t")!;
+    expect(t.state).toBe("verifying");
+    expect(t).toMatchObject({ step: "committed", branch: "night-crew/s1/x-ts-t", commit: "abc123", worker: { id: "primary" }, usage: { cost: 0.5 }, pr: { number: 7 }, diff: { lines: 2 } });
+    expect(t.verify).toEqual({ sha: "abc123", pushed: true });
+    expect(t).not.toHaveProperty("reason");
+    expect(t).not.toHaveProperty("abandon");
+    expect(ledger.get("i")!.state).toBe("skipped");
+    expect(ledger.get("o")!.state).toBe("skipped");
+    expect(ledger.requeueSonarTimeouts()).toEqual(["o"]);
+    expect(ledger.requeueSonarTimeouts()).toEqual([]);
+    // a skipped group cannot go anywhere else
+    expect(() => ledger.transition("i", "queued")).toThrow(/illegal/);
+    expect(() => ledger.transition("i", "pr_open")).toThrow(/illegal/);
+  });
+
+  it("requeues a skipped group with no verify progress without inventing any", () => {
+    const ledger = new FileGroupLedger(join(tmp(), "g.json"));
+    ledger.enqueue(group("n"));
+    ledger.transition("n", "skipped", "sonar_analysis_timeout: x");
+    expect(ledger.requeueSonarTimeouts()).toEqual(["n"]);
+    expect(ledger.get("n")).not.toHaveProperty("verify");
   });
 
   it("lets a crashed fixing group go back to queued", () => {

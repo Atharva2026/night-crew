@@ -4,7 +4,8 @@ import { targetSlug, type Target } from "../config/targets.js";
 import type { RunLogger } from "../log/run-logger.js";
 import { FINAL_STATES, type FileGroupLedger, type GroupRecord, type GroupState } from "../state/ledger.js";
 import type { CheckoutManager } from "./checkouts.js";
-import type { GitRunner } from "./runner.js";
+import { isTransientNetworkText } from "../verify/network.js";
+import { GitError, type GitRunner } from "./runner.js";
 
 export type WorktreeDeps = {
   git: GitRunner;
@@ -61,6 +62,18 @@ function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+/** A worktree was asked for at a commit that neither the clone nor the fork's group branch has. */
+export class CommitNotFoundError extends Error {
+  constructor(
+    readonly commit: string,
+    readonly branch: string,
+    why?: string,
+  ) {
+    super(`commit ${commit.slice(0, 12)} of ${branch} is not in the local clone and not on origin/${branch}${why === undefined ? "" : ` (${why})`}`);
+    this.name = "CommitNotFoundError";
+  }
+}
+
 /**
  * One git worktree per issue group, on its own branch from `origin/<branch>`. Disk is tight, so a
  * worktree is deleted as soon as its group is final; `cleanupOrphans` is the safety net for a
@@ -106,6 +119,7 @@ export class WorktreeManager {
       }
       rmSync(path, { recursive: true, force: true });
       mkdirSync(dirname(path), { recursive: true });
+      if (startPoint !== undefined) await this.requireCommit(checkout.path, branch, startPoint);
       await git(["worktree", "add", "--no-track", "-B", branch, path, startPoint ?? `origin/${target.branch}`], { cwd: checkout.path });
       log("created", startPoint === undefined ? `${path} on ${branch} from origin/${target.branch} at ${checkout.head.slice(0, 12)}` : `${path} on ${branch} rebuilt at ${startPoint.slice(0, 12)}`);
       return { path, branch, reused: false };
@@ -232,6 +246,28 @@ export class WorktreeManager {
       if (readdirSync(slugDir).length === 0) rmdirSync(slugDir);
     }
     return removed;
+  }
+
+  /**
+   * Makes sure `commit` is in the clone: the local group branch has it unless the clone was made anew, in which case it is
+   * fetched from `origin/<branch>`. Throws `CommitNotFoundError` when it cannot be found either way.
+   */
+  private async requireCommit(clone: string, branch: string, commit: string): Promise<void> {
+    const { git } = this.deps;
+    const has = () =>
+      git(["cat-file", "-e", `${commit}^{commit}`], { cwd: clone }).then(
+        () => true,
+        () => false,
+      );
+    if (await has()) return;
+    try {
+      await git(["fetch", "origin", `+refs/heads/${branch}:refs/remotes/origin/${branch}`], { cwd: clone });
+    } catch (error) {
+      // A flaky network is the caller's to wait out; a missing remote branch means the commit is simply gone.
+      if (error instanceof GitError && isTransientNetworkText(error.stderr)) throw error;
+      throw new CommitNotFoundError(commit, branch, errorText(error).slice(0, 300));
+    }
+    if (!(await has())) throw new CommitNotFoundError(commit, branch);
   }
 
   private async isRegistered(clone: string, path: string): Promise<boolean> {

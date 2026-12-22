@@ -1,7 +1,7 @@
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { FileMemoryStore } from "@future-agi/omega-memory";
-import { WORKER_FAILURE_PREFIX, type GroupRecord } from "../state/ledger.js";
+import { SONAR_TIMEOUT_PREFIX, WORKER_FAILURE_PREFIX, type GroupRecord } from "../state/ledger.js";
 
 /** What the crew has learned about one Sonar rule. */
 export type RuleStats = {
@@ -26,6 +26,8 @@ export type PlaybookDoc = {
   files: Record<string, FileStats>;
   /** Idempotency keys of the groups already counted, so a restart never counts a group twice. */
   applied: string[];
+  /** Keys of applied groups whose outcome was a skip on a SonarQube analysis timeout (counted as nothing). A requeued group that finishes again replaces it. */
+  timeouts?: string[];
 };
 
 export type RuleRow = RuleStats & { successRate: number | undefined; avgCost: number | undefined; deprioritized: boolean };
@@ -44,7 +46,7 @@ export const REJECTIONS_KEPT = 3;
 const REASON_MAX = 300;
 
 /** Skip reasons of the Verifier that blame the environment, not the fix. */
-const INFRASTRUCTURE_SKIPS = /^(?:github_error|git_remote_error|sonar_error|clone_missing|identity_missing|tool_missing|install_failed|baseline_unavailable|tests_inconclusive|network_unavailable|origin_is_not_the_fork|sonar_analysis_timeout):/;
+const INFRASTRUCTURE_SKIPS = /^(?:github_error|git_remote_error|sonar_error|clone_missing|identity_missing|tool_missing|install_failed|baseline_unavailable|tests_inconclusive|network_unavailable|origin_is_not_the_fork|sonar_analysis_timeout|commit_missing):/;
 
 export type Outcome = { counted: boolean; success: boolean; gate: boolean; tests: boolean; reason: string };
 
@@ -91,6 +93,7 @@ function readDoc(value: unknown): PlaybookDoc {
   if (typeof v.rules === "object" && v.rules !== null) doc.rules = v.rules;
   if (typeof v.files === "object" && v.files !== null) doc.files = v.files;
   if (Array.isArray(v.applied)) doc.applied = v.applied.filter((k): k is string => typeof k === "string");
+  if (Array.isArray(v.timeouts)) doc.timeouts = v.timeouts.filter((k): k is string => typeof k === "string");
   return doc;
 }
 
@@ -130,11 +133,14 @@ export class Playbook {
 
   /** Counts a group that is in a final state. Returns false when it was already counted or is not final. */
   async apply(group: GroupRecord): Promise<boolean> {
-    if (this.isApplied(group.key)) return false;
     const outcome = classify(group);
-    if (outcome === undefined) return false;
+    const timeout = group.state === "skipped" && (group.reason ?? "").startsWith(SONAR_TIMEOUT_PREFIX);
+    const replaces = this.isApplied(group.key) && (this.doc.timeouts ?? []).includes(group.key);
+    if (outcome === undefined || (this.isApplied(group.key) && (!replaces || timeout))) return false;
     const next: PlaybookDoc = structuredClone(this.doc);
-    next.applied.push(group.key);
+    if (replaces) next.timeouts = (next.timeouts ?? []).filter((k) => k !== group.key);
+    else next.applied.push(group.key);
+    if (timeout) next.timeouts = [...(next.timeouts ?? []), group.key];
     if (outcome.counted) {
       const rule = (next.rules[group.rule] ??= emptyRule(group.rule));
       rule.attempts++;

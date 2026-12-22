@@ -113,6 +113,9 @@ export type GroupPatch = Partial<Pick<GroupRecord, "step" | "branch" | "commit" 
 /** Reason prefix of a group that gave up because the worker failed (infrastructure), not because it could not fix. */
 export const WORKER_FAILURE_PREFIX = "worker failed: ";
 
+/** Reason prefix of a group the Verifier skipped because SonarQube Cloud never analysed its pull request. */
+export const SONAR_TIMEOUT_PREFIX = "sonar_analysis_timeout";
+
 /** Legal moves. `fixing -> queued` lets a restarted shift retry work that a crash interrupted. */
 export const TRANSITIONS: Record<GroupState, readonly GroupState[]> = {
   queued: ["fixing", "skipped", "rejected"],
@@ -121,7 +124,7 @@ export const TRANSITIONS: Record<GroupState, readonly GroupState[]> = {
   pr_open: [],
   rejected: [],
   gave_up: ["queued"], // only `requeueWorkerFailures` uses this
-  skipped: [],
+  skipped: ["verifying"], // only `requeueSonarTimeouts` uses this
 };
 
 export const FINAL_STATES: readonly GroupState[] = ["pr_open", "rejected", "gave_up", "skipped"];
@@ -198,6 +201,25 @@ export class FileGroupLedger {
       if (!group.reason?.startsWith(WORKER_FAILURE_PREFIX)) continue;
       this.transition(group.key, "queued");
       this.update(group.key, { step: undefined, branch: undefined, commit: undefined, diff: undefined, answer: undefined, worker: undefined, usage: undefined, attempts: undefined, lastError: undefined, verify: undefined, retries: undefined, retry: undefined, pr: undefined, abandon: undefined });
+      keys.push(group.key);
+    }
+    return keys;
+  }
+
+  /**
+   * Puts groups the Verifier skipped with `sonar_analysis_timeout` back to verifying, to be verified again without a new
+   * pull request. The fix stays (branch, commit, diff, worker, usage, PR, what was pushed); the reason, the abandon record and
+   * the checks and SonarQube progress are cleared, so the Verifier re-runs the checks and waits for a fresh analysis.
+   * Returns the requeued keys.
+   */
+  requeueSonarTimeouts(targets?: readonly string[]): string[] {
+    const keys: string[] = [];
+    for (const group of this.list({ state: "skipped" })) {
+      if (targets !== undefined && !targets.includes(group.target)) continue;
+      if (!group.reason?.startsWith(SONAR_TIMEOUT_PREFIX)) continue;
+      this.transition(group.key, "verifying");
+      const pushed = group.verify?.pushed === true && group.verify.sha === group.commit;
+      this.update(group.key, { abandon: undefined, verify: group.verify === undefined ? undefined : { sha: group.verify.sha, ...(pushed ? { pushed: true } : {}) } });
       keys.push(group.key);
     }
     return keys;

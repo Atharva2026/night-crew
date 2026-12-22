@@ -85,6 +85,37 @@ describe("Playbook", () => {
     expect(book.snapshot()).toEqual({ rules: [], files: [] });
   });
 
+  it("a requeued sonar-timeout group that finishes again replaces its earlier skip and is counted once", async () => {
+    const path = join(tmp(), "p.json");
+    const book = await Playbook.open(path);
+    const skipped = group({ state: "skipped", reason: "sonar_analysis_timeout: no analysis" });
+    expect(await book.apply(skipped)).toBe(true);
+    expect(book.rule(skipped.rule)).toBeUndefined();
+    expect(await book.apply(skipped)).toBe(false);
+    // skipped again on a timeout: still nothing to count, and it can still be replaced later
+    expect(await book.apply({ ...skipped, updatedAt: "later" })).toBe(false);
+
+    // requeued: not final, so nothing happens yet
+    expect(await book.apply({ ...skipped, state: "verifying" })).toBe(false);
+    const again = await Playbook.open(path);
+    const done = { ...skipped, state: "pr_open" as const };
+    delete done.reason;
+    expect(await again.apply(done)).toBe(true);
+    expect(await again.apply(done)).toBe(false);
+    expect((await Playbook.open(path)).rule(skipped.rule)).toMatchObject({ attempts: 1, successes: 1 });
+    expect(await (await Playbook.open(path)).apply(skipped)).toBe(false);
+    expect((await Playbook.open(path)).snapshot().files).toHaveLength(1);
+  });
+
+  it("a requeued group that is rejected after a sonar timeout counts as one failed attempt", async () => {
+    const book = await Playbook.open(join(tmp(), "p.json"));
+    const skipped = group({ state: "skipped", reason: "sonar_analysis_timeout: no analysis" });
+    await book.apply(skipped);
+    expect(await book.apply({ ...skipped, state: "gave_up", reason: "SonarQube Cloud's analysis of the pull request failed" })).toBe(true);
+    expect(book.rule(skipped.rule)).toMatchObject({ attempts: 1, successes: 0, gateRejections: 1 });
+    expect(book.isApplied(skipped.key)).toBe(true);
+  });
+
   it("deprioritizes a rule under 30% success only after at least 3 attempts", async () => {
     const book = await Playbook.open(join(tmp(), "p.json"));
     const rule = "typescript:S1234";

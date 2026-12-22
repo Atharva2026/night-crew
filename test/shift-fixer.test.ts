@@ -145,6 +145,55 @@ describe("runShift with the real Fixer", () => {
     expect(readJsonl(join(cwd, "runs")).find((r) => r.step === "retry_gave_up")).toMatchObject({ outcome: "requeued", detail: expect.stringContaining("1 group(s)") });
   });
 
+  describe("--retry-gave-up and Sonar analysis timeouts", () => {
+    const setup = () => {
+      const web = fakeWeb({ issues: { [FABRIC]: [] } });
+      const cwd = mkdtempSync(join(tmpdir(), "nc-retry-sonar-"));
+      const git = fakeGit();
+      const ledger = () => new FileGroupLedger(join(cwd, "state", "groups.json"));
+      const seed = ledger();
+      for (const [key, reason] of [["timeout", "sonar_analysis_timeout: SonarQube Cloud did not analyse pull request #3 within 30 minutes"], ["other", "install_failed: boom"]] as const) {
+        seed.enqueue({ key, target: "Atharva2026/fabric.js", rule: "typescript:S7773", files: ["src/a.ts"], issueKeys: [`${key}-i`], lines: 2 });
+        seed.transition(key, "fixing");
+        seed.update(key, { branch: `night-crew/s7773/a-${key}`, commit: SHA, pr: { number: 3, url: "https://github.com/Atharva2026/fabric.js/pull/3" }, verify: { sha: SHA, pushed: true, sonar: { gate: "ERROR", stillOpen: [], newIssues: [] } } });
+        seed.transition(key, "verifying");
+        seed.transition(key, "skipped", reason);
+      }
+      const run = (argv: string[]) =>
+        runCli([...argv, "--no-verify"], {
+          cwd,
+          env: { TARGETS_FILE: join(ROOT, "targets.json"), RULES_FILE: join(ROOT, "rules.json") },
+          io: { out: () => {}, err: () => {} },
+          fetch: web.fetch,
+          now: () => new Date(Date.now()),
+          shift: { git: git.git, worker: async () => OK },
+        });
+      return { cwd, ledger, run };
+    };
+
+    it("requeues skipped sonar_analysis_timeout groups to verifying and logs it", async () => {
+      const { cwd, ledger, run } = setup();
+      expect(await run(["fix-one", "--target", "Atharva2026/fabric.js", "--retry-gave-up"])).toBe(0);
+      expect(ledger().get("timeout")).toMatchObject({ state: "verifying", commit: SHA, pr: { number: 3 }, verify: { sha: SHA, pushed: true } });
+      expect(ledger().get("timeout")).not.toHaveProperty("reason");
+      expect(ledger().get("timeout")!.verify).not.toHaveProperty("sonar");
+      expect(ledger().get("other")!.state).toBe("skipped");
+      expect(readJsonl(join(cwd, "runs")).find((r) => r.step === "retry_sonar_timeouts")).toMatchObject({ outcome: "requeued", detail: expect.stringContaining("1 group(s)") });
+    });
+
+    it("does nothing without the flag, and only logs on a dry run", async () => {
+      const plain = setup();
+      expect(await plain.run(["fix-one", "--target", "Atharva2026/fabric.js"])).toBe(0);
+      expect(plain.ledger().get("timeout")!.state).toBe("skipped");
+      expect(readJsonl(join(plain.cwd, "runs")).find((r) => r.step === "retry_sonar_timeouts")).toBeUndefined();
+
+      const dry = setup();
+      expect(await dry.run(["fix-one", "--target", "Atharva2026/fabric.js", "--retry-gave-up", "--dry-run"])).toBe(0);
+      expect(dry.ledger().get("timeout")!.state).toBe("skipped");
+      expect(readJsonl(join(dry.cwd, "runs")).find((r) => r.step === "retry_sonar_timeouts")).toMatchObject({ outcome: "dry_run" });
+    });
+  });
+
   it("exits non-zero without touching the ledger when the preflight fails for fix-one; the unattended shift backs off and retries instead", async () => {
     const web = fakeWeb({ issues: { [FABRIC]: [sonarIssue(FABRIC, 1)] } });
     const cwd = mkdtempSync(join(tmpdir(), "nc-preflight-"));

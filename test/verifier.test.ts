@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { MAX_RETRIES, SONAR_POLL_SECONDS } from "../src/agents/verifier.js";
+import { GitError } from "../src/git/runner.js";
 import { FIXED, done } from "./fixer-helpers.js";
 import { FABRIC } from "./git-helpers.js";
 import { FILE, ISSUE, PASS_OUTPUT, PROJECT, TARGET, bad, ok, verifierHarness, type CommandScript } from "./verifier-helpers.js";
@@ -455,6 +456,126 @@ describe("Verifier: disk and preflight", () => {
     const signedOut = verifierHarness();
     signedOut.gh.failNext("auth status", "You are not logged into any GitHub hosts");
     await expect(signedOut.verifier.preflight()).rejects.toThrow(/verifier preflight failed: gh is not usable/);
+  });
+});
+
+/** A group the Verifier skipped on a Sonar timeout (draft PR, commit on the fork) and the ledger then requeued. */
+function requeued(h: ReturnType<typeof verifierHarness>) {
+  const g = h.group();
+  h.repo.remote = g.commit;
+  h.gh.labels.add("night-shift");
+  h.gh.prs.push({ number: 1, url: "https://github.com/Atharva2026/fabric.js/pull/1", head: g.branch!, base: "master", title: "t", body: "", draft: true, state: "OPEN", labels: ["night-shift"], comments: [] });
+  h.ledger.update(g.key, { pr: { number: 1, url: "https://github.com/Atharva2026/fabric.js/pull/1" }, verify: { sha: g.commit!, diffOk: true, installOk: true, pushed: true } });
+  h.ledger.transition(g.key, "skipped", "sonar_analysis_timeout: SonarQube Cloud did not analyse pull request #1 within 30 minutes");
+  expect(h.ledger.requeueSonarTimeouts()).toEqual([g.key]);
+}
+
+describe("Verifier: a group requeued after a Sonar analysis timeout", () => {
+  it("rebuilds its missing worktree at the recorded commit, reuses the draft PR, marks it ready and reaches pr_open", async () => {
+    const h = verifierHarness();
+    h.passing(1);
+    requeued(h);
+    const path = join(h.dir, "worktrees", "Atharva2026_fabric.js", "g1");
+    expect(existsSync(path)).toBe(false);
+
+    expect(await h.verifier.run(FABRIC.repo)).toEqual({ processed: 1, prOpen: 1, gaveUp: 0, skipped: 0 });
+
+    const g = h.group();
+    expect(g).toMatchObject({ state: "pr_open", pr: { number: 1 } });
+    expect(g.verify).toMatchObject({ pushed: true, ready: true, sonar: { gate: "OK" } });
+    const add = h.calls("worktree").find((c) => c.args[1] === "add")!;
+    expect(add.args).toEqual(["worktree", "add", "--no-track", "-B", g.branch!, path, g.commit!]);
+    expect(h.commandLog.filter((c) => !c.baseline).map((c) => c.request.cwd)).toEqual([path, path, path]);
+    expect(h.repo.pushes).toEqual([]); // the fork already has the commit, and the requeue kept the record of the push
+    expect(h.gh.count("pr create")).toBe(0);
+    expect(h.gh.prs).toHaveLength(1);
+    expect(h.gh.count("pr ready")).toBe(1);
+    expect(h.gh.prs[0]!.draft).toBe(false);
+    expect(h.steps().indexOf("verifier:pr_open:marked_ready")).toBeLessThan(h.steps().indexOf("verifier:sonar_wait:analysed"));
+    expect(existsSync(path)).toBe(false);
+  });
+
+  it("finds the existing PR by branch when the ledger has no PR, and never opens a second one", async () => {
+    const h = verifierHarness();
+    h.passing(1);
+    requeued(h);
+    h.ledger.update("g1", { pr: undefined });
+    expect(await h.verifier.run(FABRIC.repo)).toMatchObject({ prOpen: 1 });
+    expect(h.gh.count("pr create")).toBe(0);
+    expect(h.group().pr?.number).toBe(1);
+    expect(h.steps()).toEqual(expect.arrayContaining(["verifier:pr_open:found_existing", "verifier:pr_open:marked_ready"]));
+  });
+
+  it("fetches the commit from origin/<branch> when the clone does not have it", async () => {
+    let have = false;
+    const fetched: string[][] = [];
+    const h = verifierHarness({
+      git: {
+        "cat-file": () => {
+          if (!have) throw new GitError(["cat-file"], "fatal: Not a valid object name", 128);
+          return "";
+        },
+        fetch: ({ args }) => {
+          if (args.at(-1)!.includes("night-crew/")) {
+            fetched.push(args);
+            have = true;
+          }
+          return "";
+        },
+      },
+    });
+    h.passing(1);
+    requeued(h);
+    expect(await h.verifier.run(FABRIC.repo)).toMatchObject({ prOpen: 1 });
+    const branch = h.group().branch!;
+    expect(fetched).toEqual([["fetch", "origin", `+refs/heads/${branch}:refs/remotes/origin/${branch}`]]);
+  });
+
+  it("skips the group clearly when the recorded commit is in neither the clone nor the fork", async () => {
+    const h = verifierHarness({
+      git: {
+        "cat-file": () => {
+          throw new GitError(["cat-file"], "fatal: Not a valid object name", 128);
+        },
+        fetch: ({ args }) => {
+          if (args.at(-1)!.includes("night-crew/")) throw new GitError(args, "fatal: couldn't find remote ref", 128);
+          return "";
+        },
+      },
+    });
+    h.passing(1);
+    requeued(h);
+    expect(await h.verifier.run(FABRIC.repo)).toEqual({ processed: 1, prOpen: 0, gaveUp: 0, skipped: 1 });
+    const g = h.group();
+    expect(g.state).toBe("skipped");
+    expect(g.reason).toMatch(/^commit_missing: commit 0123456789ab of night-crew\/.* is not in the local clone and not on origin\//);
+    expect(h.gh.count("pr create")).toBe(0);
+    expect(h.commandLog).toEqual([]);
+    expect(h.steps()).toContain("verifier:infra:skipped");
+  });
+
+  it("waits out a network failure while fetching the missing commit instead of calling it missing", async () => {
+    let failures = 1;
+    let have = false;
+    const h = verifierHarness({
+      git: {
+        "cat-file": () => {
+          if (!have) throw new GitError(["cat-file"], "fatal: Not a valid object name", 128);
+          return "";
+        },
+        fetch: ({ args }) => {
+          if (args.at(-1)!.includes("night-crew/")) {
+            if (failures-- > 0) throw new GitError(args, "fatal: unable to access: Could not resolve host", 128);
+            have = true;
+          }
+          return "";
+        },
+      },
+    });
+    h.passing(1);
+    requeued(h);
+    expect(await h.verifier.run(FABRIC.repo)).toMatchObject({ prOpen: 1 });
+    expect(h.sleeps).toContain(1 * MIN);
   });
 });
 

@@ -56,6 +56,32 @@ function recount(raw: string) {
   };
 }
 
+describe("computeReport with a group verified again after a Sonar timeout", () => {
+  it("shows the new final state, counts the group once, and keeps the earlier skip in the timeline only", () => {
+    const keys = ["i1"];
+    const records = [
+      line(0, "shift", "shift_start", "started"),
+      line(1, "fixer", "committed", "ok", keys, { worker: "primary", model: "claude-sonnet" }),
+      line(2, "verifier", "pr_open", "created", keys, { detail: PR_A }),
+      line(3, "verifier", "group_final", "skipped", keys, { detail: "sonar_analysis_timeout: no analysis of pull request #11" }),
+      line(4, "shift", "shift_end", "ok"),
+      line(10, "shift", "shift_start", "started"),
+      line(11, "shift", "retry_sonar_timeouts", "requeued", [], { detail: "1 group(s) skipped on a SonarQube analysis timeout are verified again" }),
+      line(12, "verifier", "sonar_verdict", "ok", keys),
+      line(13, "verifier", "group_final", "pr_open", keys, { detail: PR_A }),
+      line(14, "shift", "shift_end", "ok"),
+    ];
+    const ledger = [{ key: "g", target: TARGET, rule: "typescript:S7773", files: ["src/a.ts"], issueKeys: keys, lines: 2, state: "pr_open" as const, pr: { number: 11, url: PR_A }, createdAt: "2026-12-21T00:00:00Z", updatedAt: "2026-12-21T00:00:00Z" }];
+    const data = computeReport({ date: DATE, records, ledger });
+    expect(data.counts).toMatchObject({ skipped: 0, prsReady: 1, fixed: 1 });
+    expect(data.prs).toMatchObject([{ url: PR_A }]);
+    expect(data.wrong.flatMap((s) => s.items).join("\n")).not.toContain("skipped by the Verifier");
+    const labels = data.timeline.map((e) => e.label);
+    expect(labels).toEqual(expect.arrayContaining([`skipped ${TARGET}`, `PR ready ${TARGET}`]));
+    expect(labels.indexOf(`skipped ${TARGET}`)).toBeLessThan(labels.indexOf(`PR ready ${TARGET}`));
+  });
+});
+
 describe("computeReport counts", () => {
   it("finds the counts the scenario declares, and the same ones a second scan of the raw log finds", () => {
     const n = writeNight(failureNight());

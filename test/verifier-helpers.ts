@@ -17,7 +17,7 @@ import type { CommandRequest, CommandResult, CommandRunner } from "../src/verify
 import type { WorkerOutcome, WorkerRunInput } from "../src/worker/profile.js";
 import { WorkerStateStore } from "../src/worker/state.js";
 import { PRIMARY, FIXED, done } from "./fixer-helpers.js";
-import { FABRIC, SHA, fakeGit, type Call } from "./git-helpers.js";
+import { FABRIC, SHA, fakeGit, type Call, type Handler } from "./git-helpers.js";
 import { readJsonl, rules } from "./helpers.js";
 
 /** Thrown by a fake at an armed point to simulate the process dying right there. */
@@ -244,9 +244,10 @@ export function newRepo(): Repo {
 }
 
 /** A fake git that behaves like a repository whose state the test controls. */
-export function repoGit(repo: Repo, crash: Crasher) {
+export function repoGit(repo: Repo, crash: Crasher, extra: Record<string, Handler> = {}) {
   const nextSha = () => `${(repo.amends + 1).toString(16)}`.repeat(40).slice(0, 40);
   const fake = fakeGit({
+    ...extra,
     "-c": ({ args }) => (args.includes("--cached") ? repo.cachedNumstat : repo.numstat),
     "rev-parse": ({ args }) => `${args.includes("HEAD") ? repo.head : SHA}\n`,
     status: () => repo.status,
@@ -331,6 +332,8 @@ export type VerifierHarnessOptions = {
   groupExtra?: Record<string, unknown>;
   /** Extra verifying groups. */
   moreGroups?: number;
+  /** Handlers for git commands the fake does not answer itself (`cat-file`, `fetch`), keyed like `fakeGit`'s. */
+  git?: Record<string, Handler>;
 };
 
 export const TARGET = FABRIC;
@@ -344,7 +347,7 @@ export function verifierHarness(options: VerifierHarnessOptions = {}) {
   const repo = prior?.repo ?? options.repo ?? newRepo();
   const gh = prior?.gh ?? new FakeGithub(crash);
   const sonar = prior?.sonar ?? new FakeSonar(crash);
-  const fake = repoGit(repo, crash);
+  const fake = repoGit(repo, crash, options.git);
   for (const path of prior?.fake.registered ?? []) fake.registered.add(path);
   const logger = new RunLogger(join(dir, "runs"));
   // Every log line is a step boundary: a crash armed at `log:<agent>:<step>` dies just before that line is written.
