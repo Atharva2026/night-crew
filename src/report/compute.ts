@@ -7,7 +7,7 @@ export type StopKind = "circuit_breaker" | "budget" | "wall_clock" | "signal" | 
 /** Order the early stops are reported in: the breaker is always first. */
 const STOP_ORDER: StopKind[] = ["circuit_breaker", "budget", "wall_clock", "signal", "disk_low"];
 
-const STOP_STEPS: Record<string, StopKind> = { circuit_breaker: "circuit_breaker", budget_stop: "budget", wall_clock_stop: "wall_clock", signal: "signal", disk_stop: "disk_low" };
+export const STOP_STEPS: Record<string, StopKind> = { circuit_breaker: "circuit_breaker", budget_stop: "budget", wall_clock_stop: "wall_clock", signal: "signal", disk_stop: "disk_low" };
 
 export const STOP_LABEL: Record<StopKind, string> = {
   circuit_breaker: "circuit breaker tripped",
@@ -75,6 +75,8 @@ export type ReportData = {
   fallbacks: FallbackPeriod[];
   waits: WaitSpan[];
   timeline: TimelineEvent[];
+  /** Every record of the night in order (the reporter's own lines excluded): the "Actual logs" section and the graph read these. */
+  log: LogRecord[];
 };
 
 type Group = {
@@ -445,6 +447,7 @@ export function computeReport(input: { date: string; records: readonly LogRecord
     waits,
     interim,
     timeline: timelineOf(records, crashList, interim ? lastTime : undefined),
+    log: records,
   };
 }
 
