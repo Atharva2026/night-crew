@@ -1,0 +1,494 @@
+{
+  "date": "2026-12-22",
+  "counts": {
+    "Fixed": 46,
+    "PRs ready for approval": 42,
+    "Rejected": 1,
+    "Skipped": 0,
+    "Gave up": 5,
+    "Regressions": 1,
+    "Retries used": 9
+  },
+  "cost": 5.91,
+  "playbook": {
+    "rules": [
+      {
+        "rule": "javascript:S3403",
+        "attempts": 1,
+        "successes": 1,
+        "gateRejections": 0,
+        "testFailures": 0,
+        "costTotal": 0.16,
+        "costSamples": 1,
+        "lastRejections": [],
+        "successRate": 1,
+        "avgCost": 0.16,
+        "deprioritized": false
+      },
+      {
+        "rule": "javascript:S7773",
+        "attempts": 2,
+        "successes": 2,
+        "gateRejections": 0,
+        "testFailures": 0,
+        "costTotal": 0.18,
+        "costSamples": 2,
+        "lastRejections": [],
+        "successRate": 1,
+        "avgCost": 0.09,
+        "deprioritized": false
+      },
+      {
+        "rule": "typescript:S1751",
+        "attempts": 2,
+        "successes": 2,
+        "gateRejections": 0,
+        "testFailures": 0,
+        "costTotal": 0.21000000000000002,
+        "costSamples": 2,
+        "lastRejections": [],
+        "successRate": 1,
+        "avgCost": 0.10500000000000001,
+        "deprioritized": false
+      },
+      {
+        "rule": "typescript:S1848",
+        "attempts": 2,
+        "successes": 2,
+        "gateRejections": 0,
+        "testFailures": 0,
+        "costTotal": 0.22,
+        "costSamples": 2,
+        "lastRejections": [],
+        "successRate": 1,
+        "avgCost": 0.11,
+        "deprioritized": false
+      },
+      {
+        "rule": "typescript:S2187",
+        "attempts": 3,
+        "successes": 3,
+        "gateRejections": 0,
+        "testFailures": 0,
+        "costTotal": 0.39,
+        "costSamples": 3,
+        "lastRejections": [],
+        "successRate": 1,
+        "avgCost": 0.13,
+        "deprioritized": false
+      },
+      {
+        "rule": "typescript:S2310",
+        "attempts": 2,
+        "successes": 1,
+        "gateRejections": 0,
+        "testFailures": 0,
+        "costTotal": 0.44,
+        "costSamples": 2,
+        "lastRejections": [
+          "The Verifier's diff check against master failed: - signatures in src/transform/footnote-data.ts could not be checked (unbalanced brackets); rejected to be safe (after 2 Fixer retries)"
+        ],
+        "successRate": 0.5,
+        "avgCost": 0.22,
+        "deprioritized": false
+      },
+      {
+        "rule": "typescript:S6671",
+        "attempts": 2,
+        "successes": 1,
+        "gateRejections": 0,
+        "testFailures": 0,
+        "costTotal": 0.22999999999999998,
+        "costSamples": 2,
+        "lastRejections": [
+          "could not fix: rejecting with `SignalAbortedError` breaks the existing abort test in `objectEnlive.spec.ts`, which is outside the allowed files."
+        ],
+        "successRate": 0.5,
+        "avgCost": 0.11499999999999999,
+        "deprioritized": false
+      },
+      {
+        "rule": "typescript:S7727",
+        "attempts": 3,
+        "successes": 2,
+        "gateRejections": 0,
+        "testFailures": 0,
+        "costTotal": 0.36,
+        "costSamples": 3,
+        "lastRejections": [
+          "worker reported fixed but changed nothing"
+        ],
+        "successRate": 0.6666666666666666,
+        "avgCost": 0.12,
+        "deprioritized": false
+      },
+      {
+        "rule": "typescript:S7773",
+        "attempts": 25,
+        "successes": 23,
+        "gateRejections": 0,
+        "testFailures": 0,
+        "costTotal": 1.9800000000000009,
+        "costSamples": 25,
+        "lastRejections": [
+          "The Verifier's diff check against master failed: - commit subject is 105 characters, over 100 (after 2 Fixer retries)",
+          "The Verifier's diff check against master failed: - vitest.config.ts is a configuration file The Fixer could not correct it: could not fix on retry: the issue is in `vitest.config.ts`, which the rules forbid changing as a configuration file, so fixing it and passing the verifier conflict."
+        ],
+        "successRate": 0.92,
+        "avgCost": 0.07920000000000003,
+        "deprioritized": false
+      },
+      {
+        "rule": "typescript:S8784",
+        "attempts": 2,
+        "successes": 2,
+        "gateRejections": 0,
+        "testFailures": 0,
+        "costTotal": 0.26,
+        "costSamples": 2,
+        "lastRejections": [],
+        "successRate": 1,
+        "avgCost": 0.13,
+        "deprioritized": false
+      }
+    ],
+    "files": [
+      {
+        "file": "e2e/tests/list/list-basic.spec.ts",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "e2e/tests/list/list-no-reset.spec.ts",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "e2e/tests/list/list-note.spec.ts",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "packages/core/src/canvas/DOMManagers/util.ts",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "packages/core/src/color/Color.ts",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "packages/core/src/color/util.ts",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "packages/core/src/gradient/Gradient.spec.ts",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "packages/core/src/gradient/Gradient.ts",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "packages/core/src/gradient/parser/parseColorStops.ts",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "packages/core/src/gradient/parser/parseCoords.ts",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "packages/core/src/parser/applyViewboxTransform.ts",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "packages/core/src/parser/normalizeValue.ts",
+        "attempts": 2,
+        "successes": 2,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "packages/core/src/parser/parseFontDeclaration.ts",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "packages/core/src/parser/parsePointsAttribute.ts",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "packages/core/src/parser/parseTransformAttribute.ts",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "packages/core/src/parser/percent.ts",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "packages/core/src/Shadow.ts",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "packages/core/src/shapes/IText/ITextBehavior.ts",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "packages/core/src/shapes/Object/StackedObject.spec.ts",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "packages/core/src/shapes/Polyline.ts",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "packages/core/src/shapes/Text/StyledText.ts",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "packages/core/src/shapes/Textbox.ts",
+        "attempts": 2,
+        "successes": 2,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "packages/core/src/util/internals/ifNaN.ts",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "packages/core/src/util/lang_string.ts",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "packages/core/src/util/misc/objectEnlive.ts",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "packages/core/src/util/misc/svgParsing.ts",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "packages/core/src/util/misc/toFixed.ts",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "packages/core/src/util/path/index.ts",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "packages/e2e/fixtures/base.ts",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "packages/e2e/tests/guidelines/align-between-objects/index.ts",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "packages/e2e/tests/visual-output/rendering/testcases/free-draw.ts",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "packages/e2e/tests/visual-output/rendering/testcases/generic-rendering.ts",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "packages/website/src/content/demo/dynamic-patterns/code.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "packages/website/src/content/demo/free-drawing/code.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "packages/website/src/content/demo/video-element/code.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/transform/footnote-data.ts",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/transform/highlighter/renderer.ts",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/transform/plugins/changelog/index.ts",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/transform/plugins/checkbox/checkbox.ts",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/transform/plugins/term/core.ts",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/transform/sanitize-core.ts",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "vitest.config.ts",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      }
+    ]
+  }
+}
