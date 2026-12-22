@@ -52,7 +52,7 @@ function cli(dir: string, clock: ReturnType<typeof fakeClock>) {
   return (argv: string[]) =>
     runCli(argv, {
       cwd: dir,
-      env: { TARGETS_FILE: join(ROOT, "targets.json"), RULES_FILE: join(ROOT, "rules.json"), PLAYBOOK_FILE: join(dir, "playbook.memory.json") },
+      env: { TARGETS_FILE: join(ROOT, "test", "fixtures", "targets.json"), RULES_FILE: join(ROOT, "rules.json"), PLAYBOOK_FILE: join(dir, "playbook.memory.json") },
       io: { out: () => undefined, err: (l) => err.push(l) },
       fetch: web.fetch,
       now: clock.date,

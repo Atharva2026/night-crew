@@ -84,7 +84,7 @@ describe("runShift with the real Fixer", () => {
     const run = (argv: string[]) =>
       runCli([...argv, "--no-verify"], {
         cwd,
-        env: { TARGETS_FILE: join(ROOT, "targets.json"), RULES_FILE: join(ROOT, "rules.json") },
+        env: { TARGETS_FILE: join(ROOT, "test", "fixtures", "targets.json"), RULES_FILE: join(ROOT, "rules.json") },
         io: { out: (l) => out.push(l), err: (l) => out.push(`err: ${l}`) },
         fetch: web.fetch,
         now: () => new Date(Date.now()),
@@ -119,7 +119,7 @@ describe("runShift with the real Fixer", () => {
     const run = (argv: string[]) =>
       runCli([...argv, "--no-verify"], {
         cwd,
-        env: { TARGETS_FILE: join(ROOT, "targets.json"), RULES_FILE: join(ROOT, "rules.json") },
+        env: { TARGETS_FILE: join(ROOT, "test", "fixtures", "targets.json"), RULES_FILE: join(ROOT, "rules.json") },
         io: { out: (l) => out.push(l), err: (l) => out.push(`err: ${l}`) },
         fetch: web.fetch,
         now: () => new Date(Date.now()),
@@ -162,7 +162,7 @@ describe("runShift with the real Fixer", () => {
       const run = (argv: string[]) =>
         runCli([...argv, "--no-verify"], {
           cwd,
-          env: { TARGETS_FILE: join(ROOT, "targets.json"), RULES_FILE: join(ROOT, "rules.json") },
+          env: { TARGETS_FILE: join(ROOT, "test", "fixtures", "targets.json"), RULES_FILE: join(ROOT, "rules.json") },
           io: { out: () => {}, err: () => {} },
           fetch: web.fetch,
           now: () => new Date(Date.now()),
@@ -203,7 +203,7 @@ describe("runShift with the real Fixer", () => {
     const run = (argv: string[]) =>
       runCli([...argv, "--no-verify"], {
         cwd,
-        env: { TARGETS_FILE: join(ROOT, "targets.json"), RULES_FILE: join(ROOT, "rules.json"), OLLAMA_BASE_URL: "http://127.0.0.1:1" },
+        env: { TARGETS_FILE: join(ROOT, "test", "fixtures", "targets.json"), RULES_FILE: join(ROOT, "rules.json"), OLLAMA_BASE_URL: "http://127.0.0.1:1" },
         io: { out: () => {}, err: (l) => err.push(l) },
         fetch: web.fetch,
         now: clock.date,
@@ -233,7 +233,7 @@ describe("runShift with the real Fixer", () => {
     const clock = fakeClock();
     const common = {
       cwd,
-      env: { TARGETS_FILE: join(ROOT, "targets.json"), RULES_FILE: join(ROOT, "rules.json"), MAX_WALL_CLOCK_HOURS: "1" },
+      env: { TARGETS_FILE: join(ROOT, "test", "fixtures", "targets.json"), RULES_FILE: join(ROOT, "rules.json"), MAX_WALL_CLOCK_HOURS: "1" },
       io,
       fetch: web.fetch,
       now: clock.date,

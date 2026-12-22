@@ -73,7 +73,7 @@ describe("fix-one with the Verifier", () => {
     const out: string[] = [];
     const code = await runCli(["fix-one", "--target", "Atharva2026/fabric.js", "--limit", "1"], {
       cwd,
-      env: { TARGETS_FILE: join(ROOT, "targets.json"), RULES_FILE: join(ROOT, "rules.json") },
+      env: { TARGETS_FILE: join(ROOT, "test", "fixtures", "targets.json"), RULES_FILE: join(ROOT, "rules.json") },
       io: { out: (l) => out.push(l), err: (l) => out.push(`err: ${l}`) },
       fetch,
       shift: { ...s.options, worker: async ({ key }) => (key === "preflight" ? OK : FIXED), freeBytes: () => 50 * GIB },
@@ -96,7 +96,7 @@ describe("fix-one with the Verifier", () => {
     const cwd = mkdtempSync(join(tmpdir(), "nc-no-verify-"));
     const code = await runCli(["fix-one", "--target", "Atharva2026/fabric.js", "--no-verify"], {
       cwd,
-      env: { TARGETS_FILE: join(ROOT, "targets.json"), RULES_FILE: join(ROOT, "rules.json") },
+      env: { TARGETS_FILE: join(ROOT, "test", "fixtures", "targets.json"), RULES_FILE: join(ROOT, "rules.json") },
       io: { out: () => undefined, err: () => undefined },
       fetch,
       shift: { ...s.options, worker: async ({ key }) => (key === "preflight" ? OK : FIXED) },

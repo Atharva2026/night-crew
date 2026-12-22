@@ -1,0 +1,25 @@
+{
+  "organization": "atharva2026",
+  "targets": [
+    {
+      "priority": 1,
+      "repo": "Atharva2026/fabric.js",
+      "upstream": "fabricjs/fabric.js",
+      "sonarProjectKey": "Atharva2026_fabric.js",
+      "branch": "master",
+      "install": "pnpm install --frozen-lockfile",
+      "test": "pnpm run test:vitest",
+      "lint": "pnpm run lint"
+    },
+    {
+      "priority": 2,
+      "repo": "Atharva2026/transform",
+      "upstream": "diplodoc-platform/transform",
+      "sonarProjectKey": "Atharva2026_transform",
+      "branch": "master",
+      "install": "npm ci",
+      "test": "npm test",
+      "lint": "npm run lint"
+    }
+  ]
+}
