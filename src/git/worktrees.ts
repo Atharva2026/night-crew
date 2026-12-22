@@ -12,6 +12,8 @@ export type WorktreeDeps = {
   checkouts: CheckoutManager;
   /** Directory that holds <target>/<key> worktrees. */
   worktreesDir: string;
+  /** Called once a group has reached a final state (the playbook learns from it). A failure here never fails the group. */
+  onFinal?: (record: GroupRecord) => Promise<unknown> | unknown;
 };
 
 /** What the worktree needs to know about a group. */
@@ -180,6 +182,11 @@ export class WorktreeManager {
     if (!FINAL_STATES.includes(to)) throw new Error(`${to} is not a final state`);
     const record = ledger.transition(key, to, reason);
     await this.remove(target, key, record.issueKeys);
+    try {
+      await this.deps.onFinal?.(record);
+    } catch (error) {
+      this.deps.logger.log({ agent: "fixer", target: target.repo, issueKeys: record.issueKeys, step: "playbook_update", outcome: "error", detail: errorText(error) });
+    }
     return record;
   }
 

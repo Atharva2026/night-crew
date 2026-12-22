@@ -5,7 +5,7 @@ import { GUIDELINES_TOOL_NAME, createGuidelinesTool } from "../agents/guidelines
 import { createVerifierTool, VERIFIER_TOOL_NAME, type VerifierService } from "../agents/verifier.js";
 import { createVerifierStubTool } from "../agents/verifier-stub.js";
 import { createScoutTool, type IssueSource, type ScoutResult } from "../agents/scout.js";
-import { createTriageTool, type TriageToolOutput } from "../agents/triage.js";
+import { createTriageTool, type TriagePlaybook, type TriageToolOutput } from "../agents/triage.js";
 import type { Rules } from "../config/rules.js";
 import type { RunLogger } from "../log/run-logger.js";
 import type { FetchLike } from "../sonar/client.js";
@@ -23,6 +23,8 @@ export type WorkflowDeps = {
   fixer?: FixerService;
   /** The real Verifier. With a real Fixer but no Verifier (`--no-verify`) groups stay in `verifying`. */
   verifier?: VerifierService;
+  /** The learning playbook: Triage counts finished groups into it and puts the rules that rarely work last. */
+  playbook?: TriagePlaybook;
 };
 
 const SKIPPED_FILES_SHOWN = 30;
@@ -81,7 +83,7 @@ export function buildNightShiftWorkflow(deps: WorkflowDeps) {
       return { openIssues: r.total, detail: `${r.issues.length} open issues with a file (total ${r.total}, dropped ${r.dropped}${r.truncated ? ", truncated at API cap" : ""})` };
     },
   });
-  const triage = instrument(createTriageTool(deps.rules, deps.ledger), {
+  const triage = instrument(createTriageTool(deps.rules, deps.ledger, deps.playbook), {
     logger,
     ctx,
     agent: "triage",
@@ -92,7 +94,13 @@ export function buildNightShiftWorkflow(deps: WorkflowDeps) {
         detail: `${r.groups.length} safe groups (${r.enqueued} newly queued), ${r.rejected.length} rejections`,
       };
     },
-    after: (o) => logSkipped(logger, ctx.target, (o as TriageToolOutput).rejected),
+    after: (o) => {
+      const out = o as TriageToolOutput;
+      logSkipped(logger, ctx.target, out.rejected);
+      if ((out.deprioritizedRules ?? []).length > 0) {
+        logger.log({ agent: "triage", target: ctx.target, step: "triage_deprioritized", outcome: "playbook", detail: `${out.deprioritizedRules.join(", ")} put last: under 30% success after at least 3 attempts` });
+      }
+    },
   });
   const fixStep = deps.fixer
     ? toolStep("fix", createFixerTool(deps.fixer), { arguments: { target: "{{input.target}}" } })

@@ -1,3 +1,4 @@
+import { comparisonSummary, type Comparison } from "./compare.js";
 import { fixSummary, formatDuration, type ReportData, type TimelineKind } from "./compute.js";
 import { countRows, money, num, type DiscordStatus } from "./render-md.js";
 
@@ -55,7 +56,7 @@ export function timelineSvg(data: ReportData): string {
 }
 
 /** The one-page dashboard: self-contained (inline CSS and SVG, no scripts, no external assets). */
-export function renderHtml(data: ReportData, discord: DiscordStatus): string {
+export function renderHtml(data: ReportData, discord: DiscordStatus, comparison?: Comparison): string {
   const h: string[] = [];
   h.push(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Night shift report ${escapeHtml(data.date)}</title><style>${CSS}</style></head><body><main>`);
   h.push(`<h1>Night shift report ${escapeHtml(data.date)}</h1>`);
@@ -82,6 +83,13 @@ export function renderHtml(data: ReportData, discord: DiscordStatus): string {
   h.push("<h2>Cost and tokens</h2>", `<p>${escapeHtml(fixSummary(data.usage))}.</p>`);
   h.push(table(["Worker", "Model", "Runs", "Fixes", "Tokens in", "Tokens out", "Cost (notional)"], data.usage.map((u) => [u.worker, u.model, String(u.runs), String(u.fixes), String(u.tokensIn), String(u.tokensOut), money(u.cost)]), [2, 3, 4, 5, 6]));
   h.push(`<p class="muted">Total: ${data.totals.tokensIn} tokens in, ${data.totals.tokensOut} tokens out, ${money(data.totals.cost)}.</p>`);
+  if (comparison !== undefined) {
+    h.push("<h2>Tonight vs last night</h2>", `<p>${escapeHtml(comparisonSummary(comparison))}</p>`);
+    if (comparison.previous !== undefined) {
+      const rows = [...comparison.rows, ...comparison.rules.map((r) => ({ ...r, label: `Playbook ${r.label}` })), { label: "Playbook fragile files", tonight: String(comparison.fragile.tonight), last: String(comparison.fragile.last) }];
+      h.push(table(["Measure", "Tonight", "Last night"], rows.map((r) => [r.label, r.tonight, r.last]), [1, 2]));
+    }
+  }
   h.push("<h2>Timeline</h2>", timelineSvg(data));
   const shown = data.timeline.slice(0, 200);
   h.push(`<ul>${shown.map((e) => `<li><span style="color:${COLORS[e.kind]}">&#9679;</span> ${escapeHtml(e.time.slice(11, 19))} ${escapeHtml(e.label)}</li>`).join("")}</ul>`);

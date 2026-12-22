@@ -38,6 +38,12 @@ export type TaskInput = {
   rules: Pick<Rules, "maxLinesPerGroup" | "maxFilesPerGroup">;
   /** Set when the Verifier sends a failed fix back: why it failed and which retry this is (1 or 2). */
   retry?: { reason: string; attempt: number };
+  /** From the playbook: why earlier groups of this rule were turned down (newest last). */
+  hints?: string[];
+  /** From the playbook: files of the group that earlier fixes broke. */
+  fragileFiles?: string[];
+  /** The Fixer's non-interactive answer to a question the worker asked, when it asked one. */
+  autoAnswer?: string;
 };
 
 /** The prompt sent to the worker: the issues, the limits, the target's own rules, and the RESULT line to end with. */
@@ -77,6 +83,13 @@ export function buildTask(input: TaskInput): string {
       "Correct exactly this problem on top of the current files. The Sonar issues listed above must still be resolved, with the same limits. Leave your edit uncommitted; the verifier amends the commit.",
     );
   }
+  if (input.hints !== undefined && input.hints.length > 0) {
+    lines.push("", "Notes from earlier nights: fixes for this rule were turned down for these reasons. Do not repeat these mistakes:", ...input.hints.map((h) => `- ${h}`));
+  }
+  if (input.fragileFiles !== undefined && input.fragileFiles.length > 0) {
+    lines.push("", `Earlier fixes in these files broke tests or were rejected, so be extra careful: ${input.fragileFiles.join(", ")}.`);
+  }
+  if (input.autoAnswer !== undefined) lines.push("", input.autoAnswer);
   if (input.guidelines.length === 0) {
     lines.push("", "The repository has no AGENTS.md or CONTRIBUTING.md.");
   }

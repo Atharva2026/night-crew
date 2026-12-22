@@ -3,6 +3,8 @@ import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { RunLogger } from "../log/run-logger.js";
 import type { FetchLike } from "../sonar/client.js";
+import { Playbook, type PlaybookSnapshot } from "../playbook/playbook.js";
+import { compare, loadPrevious, snapshotOf, snapshotPath, type Comparison } from "./compare.js";
 import { computeReport, type ReportData } from "./compute.js";
 import { buildMessage, postToDiscord, redact } from "./discord.js";
 import { loadGroups, loadNight } from "./load.js";
@@ -23,9 +25,22 @@ export type ReporterOptions = {
   secrets?: readonly (string | undefined)[];
   /** False for `--no-discord`. */
   discord?: boolean;
+  /** The playbook file, for the "Tonight vs last night" block. Without it the block compares counts only. */
+  playbookPath?: string | undefined;
 };
 
-export type ReportResult = { markdown: string; html: string; data: ReportData; discord: DiscordStatus; message: string };
+export type ReportResult = { markdown: string; html: string; data: ReportData; discord: DiscordStatus; message: string; comparison: Comparison };
+
+const EMPTY_PLAYBOOK: PlaybookSnapshot = { rules: [], files: [] };
+
+async function playbookSnapshot(path: string | undefined): Promise<PlaybookSnapshot> {
+  if (path === undefined) return EMPTY_PLAYBOOK;
+  try {
+    return (await Playbook.open(path)).snapshot();
+  } catch {
+    return EMPTY_PLAYBOOK; // an unreadable playbook costs the comparison, not the report
+  }
+}
 
 export const reportPaths = (runsDir: string, date: string): { markdown: string; html: string } => ({ markdown: join(runsDir, `${date}-report.md`), html: join(runsDir, `${date}-report.html`) });
 
@@ -43,18 +58,21 @@ export function reportLink(options: Pick<ReporterOptions, "baseUrl" | "runsDir" 
 export async function writeReport(options: ReporterOptions): Promise<ReportResult> {
   const { records, unreadable } = loadNight(options.runsDir, options.date);
   const data = computeReport({ date: options.date, records, ledger: loadGroups(options.stateDir), unreadable });
+  const snapshot = snapshotOf(data, await playbookSnapshot(options.playbookPath));
+  const comparison = compare(snapshot, loadPrevious(options.runsDir, options.date));
   const secrets = [options.webhookUrl, ...(options.secrets ?? [])];
   const message = redact(buildMessage(data, reportLink(options)), secrets);
   const discord: DiscordStatus =
     options.discord === false
       ? { state: "skipped", detail: "--no-discord" }
       : await postToDiscord({ webhookUrl: options.webhookUrl, message, ...(options.fetch ? { fetch: options.fetch } : {}), secrets });
-  const markdown = redact(renderMarkdown(data, discord), secrets);
-  const html = redact(renderHtml(data, discord), secrets);
+  const markdown = redact(renderMarkdown(data, discord, comparison), secrets);
+  const html = redact(renderHtml(data, discord, comparison), secrets);
   const paths = reportPaths(options.runsDir, options.date);
   mkdirSync(options.runsDir, { recursive: true });
   writeFileSync(paths.markdown, markdown);
   writeFileSync(paths.html, html);
+  writeFileSync(snapshotPath(options.runsDir, options.date), JSON.stringify(snapshot, null, 2));
   options.logger?.log({ agent: "reporter", target: "-", step: "report_written", outcome: "ok", detail: `${paths.markdown} and ${paths.html}; discord ${discord.state}${discord.detail === "" ? "" : ` (${discord.detail})`}` });
-  return { markdown, html, data, discord, message };
+  return { markdown, html, data, discord, message, comparison };
 }

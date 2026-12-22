@@ -1,3 +1,4 @@
+import { comparisonSummary, type Comparison } from "./compare.js";
 import { fixSummary, formatDuration, type Counts, type ReportData } from "./compute.js";
 
 export const ratio = (r: { ok: number; total: number }): string => `${r.ok}/${r.total}`;
@@ -33,7 +34,7 @@ function table(head: string[], rows: string[][]): string[] {
 export type DiscordStatus = { state: "sent" | "skipped" | "failed"; detail: string };
 
 /** The Markdown report. It opens with what went wrong. */
-export function renderMarkdown(data: ReportData, discord: DiscordStatus): string {
+export function renderMarkdown(data: ReportData, discord: DiscordStatus, comparison?: Comparison): string {
   const out: string[] = [`# Night shift report ${data.date}`, ""];
   out.push(
     data.firstTime === undefined
@@ -79,6 +80,12 @@ export function renderMarkdown(data: ReportData, discord: DiscordStatus): string
     `Total: ${data.totals.tokensIn} tokens in, ${data.totals.tokensOut} tokens out, ${money(data.totals.cost)}.`,
     "",
   );
+  if (comparison !== undefined) {
+    out.push("## Tonight vs last night", "", comparisonSummary(comparison), "");
+    if (comparison.previous !== undefined) {
+      out.push(...table(["Measure", "Tonight", "Last night"], [...comparison.rows, ...comparison.rules.map((r) => ({ ...r, label: `Playbook ${r.label}` })), { label: "Playbook fragile files", tonight: String(comparison.fragile.tonight), last: String(comparison.fragile.last) }].map((r) => [r.label, r.tonight, r.last])), "");
+    }
+  }
   out.push("## Timeline", "");
   const shown = data.timeline.slice(0, 200);
   out.push(...shown.map((e) => `- ${e.time.slice(11, 19)} ${e.label}`));

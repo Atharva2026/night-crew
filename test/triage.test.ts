@@ -125,23 +125,23 @@ describe("groupKey", () => {
 
 describe("triage tool", () => {
   const call = (t: ReturnType<typeof createTriageTool>, issues: ScoutIssue[]) =>
-    t.execute({ target: "a/b", projectKey: "proj", issues: issues as never }, {} as never) as unknown as TriageToolOutput;
+    Promise.resolve(t.execute({ target: "a/b", projectKey: "proj", issues: issues as never }, {} as never)) as unknown as Promise<TriageToolOutput>;
 
-  it("queues groups once, and a re-run (resume) enqueues nothing new", () => {
+  it("queues groups once, and a re-run (resume) enqueues nothing new", async () => {
     const ledger = new FileGroupLedger(join(mkdtempSync(join(tmpdir(), "nc-tri-")), "g.json"));
     const t = createTriageTool(rules, ledger);
     const issues = [iss({ file: "src/t1.ts" }), iss({ file: "src/t2.ts" }), iss({ file: ".github/x.yml" })];
-    const first = call(t, issues);
+    const first = await call(t, issues);
     expect(first).toMatchObject({ enqueued: 2, target: "a/b", projectKey: "proj" });
     expect(first.rejected).toHaveLength(1);
     expect(ledger.list({ state: "queued" })).toHaveLength(2);
 
-    const second = call(t, issues);
+    const second = await call(t, issues);
     expect(second.enqueued).toBe(0);
     expect(second.groups).toHaveLength(2);
 
     ledger.transition(first.groups[0]!.key, "fixing");
-    const third = call(t, issues);
+    const third = await call(t, issues);
     expect(third.groups).toHaveLength(1);
     expect(third.rejected.map((r) => r.reason)).toContain("group already handled");
   });

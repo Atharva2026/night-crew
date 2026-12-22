@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { tool, type JsonValue } from "@future-agi/omega-core";
 import type { Rules } from "../config/rules.js";
+import type { Playbook } from "../playbook/playbook.js";
 import type { FileGroupLedger } from "../state/ledger.js";
 import type { ScoutIssue } from "./scout.js";
 
@@ -30,6 +31,8 @@ export type TriageOptions = {
   projectKey: string;
   /** True for a group key that already has a final or in-flight state, so it is not queued again. */
   isHandled?: (key: string) => boolean;
+  /** True for a rule the playbook says rarely works: its groups are ordered after all others. */
+  deprioritized?: (rule: string) => boolean;
 };
 
 function ruleId(rule: string): string {
@@ -113,6 +116,8 @@ export function triage(issues: readonly ScoutIssue[], rules: Rules, options: Tri
     }
   }
   kept.sort((a, b) => a.files[0]!.localeCompare(b.files[0]!) || a.rule.localeCompare(b.rule) || a.issues[0]!.startLine - b.issues[0]!.startLine);
+  const last = options.deprioritized;
+  if (last !== undefined) kept.sort((a, b) => Number(last(a.rule)) - Number(last(b.rule)));
   return { groups: kept, rejected };
 }
 
@@ -125,13 +130,16 @@ function makeGroup(projectKey: string, issues: ScoutIssue[], lines: number): Iss
 
 export const TRIAGE_TOOL_NAME = "triage_pick_issues";
 
-export type TriageToolOutput = TriageResult & { target: string; projectKey: string; enqueued: number };
+export type TriageToolOutput = TriageResult & { target: string; projectKey: string; enqueued: number; /** Rules whose groups were put last because of the playbook. */ deprioritizedRules: string[] };
+
+/** What Triage needs from the playbook: learn from the groups that finished, and say which rules to leave for last. */
+export type TriagePlaybook = Pick<Playbook, "sync" | "isDeprioritized">;
 
 /**
  * The workflow tool around `triage`. It records each new group as `queued` in the ledger.
  * Re-running it on the same input enqueues nothing new, so a resume cannot duplicate work.
  */
-export function createTriageTool(rules: Rules, ledger: FileGroupLedger) {
+export function createTriageTool(rules: Rules, ledger: FileGroupLedger, playbook?: TriagePlaybook) {
   return tool({
     name: TRIAGE_TOOL_NAME,
     description: "Pick the safe SonarQube issues, group them by file and rule, and queue the groups.",
@@ -146,20 +154,24 @@ export function createTriageTool(rules: Rules, ledger: FileGroupLedger) {
     },
     annotations: { idempotent: true },
     mutating: true,
-    execute: ({ target, projectKey, issues }: { target: string; projectKey: string; issues: JsonValue }) => {
+    execute: async ({ target, projectKey, issues }: { target: string; projectKey: string; issues: JsonValue }) => {
+      // What the groups of earlier passes taught the playbook counts before this pass picks its work.
+      await playbook?.sync(ledger.list());
       const result = triage(issues as unknown as ScoutIssue[], rules, {
         projectKey,
         isHandled: (key) => {
           const existing = ledger.get(key);
           return existing !== undefined && existing.state !== "queued";
         },
+        ...(playbook === undefined ? {} : { deprioritized: (rule: string) => playbook.isDeprioritized(rule) }),
       });
       let enqueued = 0;
       for (const g of result.groups) {
         const issues = g.issues.map((i) => ({ key: i.key, startLine: i.startLine, endLine: i.endLine, message: i.message }));
         if (ledger.enqueue({ key: g.key, target, rule: g.rule, files: g.files, issueKeys: g.issueKeys, lines: g.lines, issues })) enqueued++;
       }
-      const output: TriageToolOutput = { ...result, target, projectKey, enqueued };
+      const deprioritizedRules = playbook === undefined ? [] : [...new Set(result.groups.map((g) => g.rule).filter((r) => playbook.isDeprioritized(r)))].sort();
+      const output: TriageToolOutput = { ...result, target, projectKey, enqueued, deprioritizedRules };
       return output as unknown as JsonValue;
     },
   });
