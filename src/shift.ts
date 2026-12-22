@@ -15,6 +15,7 @@ import { DiskGuard } from "./state/disk.js";
 import { HealthTracker, type FailureKind } from "./state/health.js";
 import { ShiftGuard, StopSignal, type StopInfo } from "./state/guard.js";
 import { FileGroupLedger, type GroupRecord } from "./state/ledger.js";
+import { removeShiftLock, writeShiftLock } from "./state/lock.js";
 import { writeReport } from "./report/reporter.js";
 import { createSupervisedRunner, resolveWorkers, type WorkerRunner } from "./worker/profile.js";
 import { resumeLine, retryPreflight, runRounds, type VisitResult } from "./night.js";
@@ -109,6 +110,7 @@ export async function runShift(options: ShiftOptions): Promise<ShiftSummary> {
   });
   if (options.control) options.control.guard = guard;
   guard.start();
+  acquireLock(config.stateDir, day, logger, options.now);
   // The start and end markers let the Reporter tell a crash (a start without an end) from a clean night.
   logger.log({ agent: "shift", target: "-", step: "shift_start", outcome: "start", detail: `date=${day} run=${date}` });
   let end = { outcome: "ok", detail: "" };
@@ -128,8 +130,27 @@ export async function runShift(options: ShiftOptions): Promise<ShiftSummary> {
     throw error;
   } finally {
     guard.close();
+    releaseLock(config.stateDir, logger);
     logger.log({ agent: "shift", target: "-", step: "shift_end", outcome: end.outcome, detail: end.detail });
     await reportNight(options, day);
+  }
+}
+
+/** The lock tells `report` the shift is alive, so a trailing start without an end is not read as a crash. A lock problem never fails the shift. */
+function acquireLock(stateDir: string, day: string, logger: RunLogger, now?: () => number): void {
+  try {
+    const written = writeShiftLock(stateDir, day, now ? { now: () => new Date(now()) } : {});
+    if (!written) logger.log({ agent: "shift", target: "-", step: "shift_lock", outcome: "held", detail: "another live process holds shift.lock; it is left as it is" });
+  } catch (error) {
+    logger.log({ agent: "shift", target: "-", step: "shift_lock", outcome: "error", detail: error instanceof Error ? error.message : String(error) });
+  }
+}
+
+function releaseLock(stateDir: string, logger: RunLogger): void {
+  try {
+    removeShiftLock(stateDir);
+  } catch (error) {
+    logger.log({ agent: "shift", target: "-", step: "shift_lock", outcome: "error", detail: error instanceof Error ? error.message : String(error) });
   }
 }
 

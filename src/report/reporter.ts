@@ -27,6 +27,8 @@ export type ReporterOptions = {
   discord?: boolean;
   /** The playbook file, for the "Tonight vs last night" block. Without it the block compares counts only. */
   playbookPath?: string | undefined;
+  /** True when the shift is alive (see `shiftIsRunning`): a log that ends without a shift_end is then an interim report, not a crash. */
+  running?: boolean;
 };
 
 export type ReportResult = { markdown: string; html: string; data: ReportData; discord: DiscordStatus; message: string; comparison: Comparison };
@@ -57,7 +59,7 @@ export function reportLink(options: Pick<ReporterOptions, "baseUrl" | "runsDir" 
  */
 export async function writeReport(options: ReporterOptions): Promise<ReportResult> {
   const { records, unreadable } = loadNight(options.runsDir, options.date);
-  const data = computeReport({ date: options.date, records, ledger: loadGroups(options.stateDir), unreadable });
+  const data = computeReport({ date: options.date, records, ledger: loadGroups(options.stateDir), unreadable, running: options.running === true });
   const snapshot = snapshotOf(data, await playbookSnapshot(options.playbookPath));
   const comparison = compare(snapshot, loadPrevious(options.runsDir, options.date));
   const secrets = [options.webhookUrl, ...(options.secrets ?? [])];

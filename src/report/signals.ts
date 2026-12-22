@@ -18,7 +18,7 @@ const SIGNALS: { name: NodeJS.Signals; code: number }[] = [
  * Reporter so the night's report holds what is known, then exits with the conventional code (130, 143). A group in
  * flight stays in its saved step and resumes on the next start. Returns a function that removes the handlers.
  */
-export function installSignalReporter(options: { proc: SignalProcess; logger: RunLogger; control: ShiftControl; report: () => Promise<unknown> }): () => void {
+export function installSignalReporter(options: { proc: SignalProcess; logger: RunLogger; control: ShiftControl; report: () => Promise<unknown>; unlock?: () => void }): () => void {
   const { proc, logger, control } = options;
   let handling = false;
   const handlers = SIGNALS.map(({ name, code }) => {
@@ -29,6 +29,11 @@ export function installSignalReporter(options: { proc: SignalProcess; logger: Ru
         const detail = `received ${name}`;
         if (control.guard === undefined) logger.log({ agent: "guard", target: "-", step: "signal", outcome: "stopped", detail });
         else control.guard.requestStop(detail);
+        try {
+          options.unlock?.();
+        } catch {
+          // a lock that cannot be removed is stale once this process exits
+        }
         logger.log({ agent: "shift", target: "-", step: "shift_end", outcome: "signal", detail });
         try {
           await options.report();

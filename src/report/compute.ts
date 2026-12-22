@@ -61,6 +61,8 @@ export type ReportData = {
   durationMs: number;
   records: number;
   unreadable: number;
+  /** True for an interim report: the shift is alive and its log has a start without an end. */
+  interim: boolean;
   stops: { kind: StopKind; time: string; detail: string }[];
   /** What went wrong, in print order: stops (breaker first), crashes, rejections, skips, needs you, gave up, waits. */
   wrong: Section[];
@@ -155,8 +157,14 @@ type Rejection = { time: string; target: string; by: string; reason: string; key
 
 const REJECTION_BY: Record<string, string> = { tests: "the tests", lint: "lint", sonar_verdict: "SonarQube", diff_check: "the diff check" };
 
-function crashes(records: readonly LogRecord[]): { time: string; resumedAt?: string; detail: string }[] {
-  const found: { time: string; resumedAt?: string; detail: string }[] = [];
+type Crash = { time: string; resumedAt?: string; detail: string };
+
+/**
+ * Starts that never logged an end. One followed by another start is a crash that was resumed. The trailing one is a
+ * stop without an end, unless the shift is `running` (checked by the caller): then it is a live run, `interim`.
+ */
+function crashes(records: readonly LogRecord[], running: boolean): { found: Crash[]; interim: boolean } {
+  const found: Crash[] = [];
   let open = false;
   let last = "";
   for (const r of records) {
@@ -168,8 +176,8 @@ function crashes(records: readonly LogRecord[]): { time: string; resumedAt?: str
     }
     last = r.time;
   }
-  if (open) found.push({ time: last, detail: "the log has a start without an end: the shift is still running, or it was killed and not restarted" });
-  return found;
+  if (open && !running) found.push({ time: last, detail: "the log has a start without an end: the shift is still running, or it was killed and not restarted" });
+  return { found, interim: open && running };
 }
 
 function fallbackPeriods(records: readonly LogRecord[], lastTime: string): FallbackPeriod[] {
@@ -244,7 +252,7 @@ function triageSkips(records: readonly LogRecord[]): { target: string; reason: s
   return [...map.values()];
 }
 
-function timelineOf(records: readonly LogRecord[], crashList: ReturnType<typeof crashes>): TimelineEvent[] {
+function timelineOf(records: readonly LogRecord[], crashList: readonly Crash[], interimAt?: string): TimelineEvent[] {
   const events: TimelineEvent[] = [];
   const add = (time: string, kind: TimelineKind, label: string) => events.push({ time, kind, label });
   for (const r of records) {
@@ -262,6 +270,7 @@ function timelineOf(records: readonly LogRecord[], crashList: ReturnType<typeof 
     else if (r.step in STOP_STEPS && (r.agent === "guard" || r.step === "disk_stop")) add(r.time, "stop", STOP_LABEL[STOP_STEPS[r.step] as StopKind]);
   }
   for (const c of crashList) add(c.time, "bad", "process died");
+  if (interimAt !== undefined) add(interimAt, "target", "still running (interim report)");
   return events.sort((a, b) => a.time.localeCompare(b.time));
 }
 
@@ -280,7 +289,7 @@ function waitSpans(records: readonly LogRecord[]): WaitSpan[] {
 
 function wrongSections(args: {
   stops: ReportData["stops"];
-  crashList: ReturnType<typeof crashes>;
+  crashList: readonly Crash[];
   rejections: Rejection[];
   skipped: { target: string; reason: string; keys: number; where: string }[];
   needsYou: { target: string; reason: string; keys: number; files: string }[];
@@ -337,7 +346,7 @@ function wrongSections(args: {
  * Everything the report says, computed from the night's log records and the ledger. Nothing is estimated: a
  * number the log does not hold is left out ("n/a"), never guessed.
  */
-export function computeReport(input: { date: string; records: readonly LogRecord[]; ledger: readonly GroupRecord[]; unreadable?: number }): ReportData {
+export function computeReport(input: { date: string; records: readonly LogRecord[]; ledger: readonly GroupRecord[]; unreadable?: number; running?: boolean }): ReportData {
   const records = input.records.filter((r) => r.agent !== "reporter");
   const groups = new Map<string, Group>();
   for (const r of records) if (GROUP_AGENTS.has(r.agent) && r.issueKeys.length > 0) applyToGroup(groupOf(groups, r), r);
@@ -383,7 +392,7 @@ export function computeReport(input: { date: string; records: readonly LogRecord
   const lastTime = records.at(-1)?.time ?? "";
   const firstTime = records[0]?.time;
   const fallbacks = fallbackPeriods(records, lastTime);
-  const crashList = crashes(records);
+  const { found: crashList, interim } = crashes(records, input.running === true);
   const known = new Set(groups.keys());
   const unfinished = input.ledger
     .filter((g) => (g.state === "fixing" || g.state === "verifying") && known.has(groupId(g.issueKeys)))
@@ -430,7 +439,8 @@ export function computeReport(input: { date: string; records: readonly LogRecord
     waiting,
     fallbacks,
     waits,
-    timeline: timelineOf(records, crashList),
+    interim,
+    timeline: timelineOf(records, crashList, interim ? lastTime : undefined),
   };
 }
 
