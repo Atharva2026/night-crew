@@ -1,0 +1,92 @@
+import { clockTime, escapeHtml } from "./escape.js";
+import { layoutGraph, type Cell, type GraphModel, type GraphNode, type GraphRow } from "./graph.js";
+import type { NodeKind } from "./milestones.js";
+
+type Shape = "circle" | "square" | "diamond" | "up" | "down" | "right" | "hexagon" | "cross" | "bar";
+
+const PATHS: Record<Shape, string> = {
+  circle: '<circle cx="7" cy="7" r="5"/>',
+  square: '<rect x="2" y="2" width="10" height="10"/>',
+  diamond: '<path d="M7 1L13 7L7 13L1 7Z"/>',
+  up: '<path d="M7 1.5L13 12.5H1Z"/>',
+  down: '<path d="M1 1.5H13L7 12.5Z"/>',
+  right: '<path d="M2 1.5L12.5 7L2 12.5Z"/>',
+  hexagon: '<path d="M4 1.5H10L13 7L10 12.5H4L1 7Z"/>',
+  cross: '<path d="M3 3L11 11M11 3L3 11" class="x"/>',
+  bar: '<rect x="1" y="4.5" width="12" height="5"/>',
+};
+
+/** Name, shape, whether it is hollow, for every node kind. The colour comes from the `k-<kind>` CSS class. */
+const KINDS: Record<NodeKind, { name: string; shape: Shape; hollow: boolean }> = {
+  start: { name: "shift started", shape: "right", hollow: false },
+  resume: { name: "shift resumed", shape: "right", hollow: true },
+  end: { name: "shift ended", shape: "square", hollow: false },
+  stop: { name: "stop", shape: "hexagon", hollow: false },
+  crash: { name: "crash", shape: "cross", hollow: false },
+  fix: { name: "fix committed", shape: "circle", hollow: false },
+  pr: { name: "PR passed the gate", shape: "diamond", hollow: false },
+  reject: { name: "rejection or failure", shape: "down", hollow: false },
+  retry: { name: "retry", shape: "up", hollow: false },
+  giveup: { name: "gave up", shape: "bar", hollow: false },
+  wait: { name: "wait for model or network", shape: "diamond", hollow: true },
+  timeout: { name: "timeout", shape: "square", hollow: true },
+  idle: { name: "idle (polling)", shape: "circle", hollow: true },
+  switch: { name: "worker switch", shape: "hexagon", hollow: true },
+  skip: { name: "skipped or needs you", shape: "down", hollow: true },
+  info: { name: "note", shape: "circle", hollow: false },
+};
+
+export const kindName = (kind: NodeKind): string => KINDS[kind].name;
+
+function shapeSvg(kind: NodeKind): string {
+  const meta = KINDS[kind];
+  return `<svg class="n k-${kind}${meta.hollow ? " o" : ""}" viewBox="0 0 14 14" width="14" height="14" aria-hidden="true" focusable="false">${PATHS[meta.shape]}</svg>`;
+}
+
+function cellHtml(cell: Cell, node: GraphNode | undefined): string {
+  const classes = ["c"];
+  if (cell.line !== "none") classes.push(`l-${cell.line}`, `s-${cell.style}`);
+  if (cell.bar !== "none") classes.push(`b-${cell.bar}`);
+  return `<span class="${classes.join(" ")}">${cell.node && node !== undefined ? shapeSvg(node.kind) : ""}</span>`;
+}
+
+const range = (node: GraphNode): string => (node.count === 1 || node.from === node.to ? clockTime(node.from) : `${clockTime(node.from)}–${clockTime(node.to)}`);
+
+function nodeRow(row: Extract<GraphRow, { type: "node" }>, lanes: readonly string[]): string {
+  const { node } = row;
+  const gutter = row.cells.map((c) => cellHtml(c, node)).join("");
+  const lane = node.lane === 0 ? "" : `<span class="gm">${escapeHtml(lanes[node.lane] ?? "")}</span>`;
+  const count = node.count > 1 ? ` <span class="gm">${node.count} records, ${range(node)}</span>` : "";
+  const text = `${range(node)} ${kindName(node.kind)}: ${node.label}`;
+  return (
+    `<li class="gr"><span class="gut" aria-hidden="true">${gutter}</span>` +
+    `<a class="gn" href="#r${node.first + 1}" data-node="${node.id}" aria-label="${escapeHtml(text)}. Jump to its first log record."><span class="gt">${clockTime(node.from)}</span> ` +
+    `<span class="gl">${escapeHtml(node.label)}</span>${lane}${count}</a></li>`
+  );
+}
+
+function gapRow(row: Extract<GraphRow, { type: "gap" }>): string {
+  const gutter = row.cells.map((c) => cellHtml(c, undefined)).join("");
+  return `<li class="gr gp"><span class="gut" aria-hidden="true">${gutter}</span><span class="gap-label">${escapeHtml(row.label)}</span></li>`;
+}
+
+function legend(model: GraphModel): string {
+  const used = [...new Set(model.nodes.map((n) => n.kind))];
+  const items = used.map((k) => `<li>${shapeSvg(k)} ${escapeHtml(kindName(k))}</li>`);
+  items.push('<li><span class="key dashed"></span> shift not running</li>', '<li><span class="key dotted"></span> idle (polling)</li>');
+  return `<ul class="legend" aria-label="Legend">${items.join("")}</ul>`;
+}
+
+/** The timeline graph: a legend and one list item per node and per dashed or dotted edge. Every label is escaped. */
+export function renderGraph(model: GraphModel): string {
+  if (model.nodes.length === 0) return '<p class="muted">No records, so no graph.</p>';
+  const rows = layoutGraph(model);
+  const lanes = model.lanes.slice(1).map((name, i) => `<li>lane ${i + 1}: ${escapeHtml(name)}</li>`);
+  const lanesHtml = lanes.length === 0 ? "" : `<ul class="lanes">${lanes.join("")}</ul>`;
+  const items = rows.map((row) => (row.type === "node" ? nodeRow(row, model.lanes) : gapRow(row)));
+  return (
+    `<p class="muted">Time runs down. The left lane is the shift; each target branches off it when work on it starts and joins it again when it ends or the shift stops. ` +
+    `Similar events in a row are one node with a count. Click a node, or press Enter on it, to jump to its first record in the log below.</p>` +
+    `${legend(model)}${lanesHtml}<ol class="graph" aria-label="Timeline of the night">${items.join("")}</ol>`
+  );
+}

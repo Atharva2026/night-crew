@@ -1,24 +1,46 @@
 import { comparisonSummary, type Comparison } from "./compare.js";
-import { fixSummary, formatDuration, type ReportData, type TimelineKind } from "./compute.js";
+import { fixSummary, formatDuration, type ReportData } from "./compute.js";
+import { escapeHtml } from "./escape.js";
+import { buildGraph } from "./graph.js";
+import { PAGE_SCRIPT, contentSecurityPolicy, renderLog } from "./render-log.js";
+import { renderGraph } from "./render-graph.js";
 import { INTERIM_NOTE, countRows, money, num, type DiscordStatus } from "./render-md.js";
 
-export function escapeHtml(text: string): string {
-  return text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;");
-}
-
-const COLORS: Record<TimelineKind, string> = { start: "#4a90d9", end: "#4a90d9", fix: "#2e9e5b", pr: "#1b7a43", bad: "#d64545", wait: "#e0a030", switch: "#8e5bd6", stop: "#a01818", target: "#7a8794" };
-
-const WAIT_COLORS = { model: "#f3d9a4", network: "#b9d6f2", sonar: "#dcdcdc" };
+export { escapeHtml };
 
 const CSS = `
-body{font:14px/1.45 system-ui,sans-serif;margin:0;background:#f4f5f7;color:#1c2330}
-main{max-width:980px;margin:0 auto;padding:20px}
-h1{font-size:22px;margin:0 0 4px}h2{font-size:16px;margin:22px 0 8px;border-bottom:1px solid #d5d9e0;padding-bottom:4px}h3{font-size:14px;margin:12px 0 4px}
-.card{background:#fff;border:1px solid #d5d9e0;border-radius:6px;padding:10px 14px;margin:8px 0}
-.wrong{border-left:5px solid #d64545}.fine{border-left:5px solid #2e9e5b}
-ul{margin:4px 0;padding-left:20px}table{border-collapse:collapse;width:100%;background:#fff}th,td{border:1px solid #d5d9e0;padding:4px 8px;text-align:left;vertical-align:top}th{background:#eceff3}
-.num{text-align:right;font-variant-numeric:tabular-nums}.muted{color:#5b6573}code{background:#eceff3;padding:0 3px;border-radius:3px}
-svg{width:100%;height:auto;background:#fff;border:1px solid #d5d9e0;border-radius:6px}
+:root{color-scheme:light dark;--bg:#f4f5f7;--card:#fff;--fg:#1c2330;--muted:#566070;--border:#d5d9e0;--th:#eceff3;--line:#8d97a5;--hover:#e8eef7;--hl:#fff3c4;--focus:#1a56b0;--link:#1a56b0;--blue:#2a63ad;--green:#1b7f47;--red:#c42f2f;--dred:#8c1c1c;--orange:#a85f00;--purple:#7144c0;--grey:#68727f}
+@media (prefers-color-scheme:dark){:root{--bg:#14171c;--card:#1d222a;--fg:#e4e8ee;--muted:#a3adba;--border:#3a424e;--th:#272d36;--line:#7c8796;--hover:#262f3c;--hl:#4a4318;--focus:#7fb2ff;--link:#8db9ff;--blue:#6aa6f0;--green:#4cc486;--red:#ff7b7b;--dred:#ff9a9a;--orange:#f0b050;--purple:#b99aff;--grey:#a3adba}}
+body{font:14px/1.45 system-ui,sans-serif;margin:0;background:var(--bg);color:var(--fg)}
+main{max-width:980px;margin:0 auto;padding:16px}
+a{color:var(--link)}
+h1{font-size:22px;margin:0 0 4px}h2{font-size:16px;margin:22px 0 8px;border-bottom:1px solid var(--border);padding-bottom:4px}h3{font-size:14px;margin:12px 0 4px}
+nav{display:flex;flex-wrap:wrap;gap:6px 16px;margin:8px 0}nav a{font-weight:600}
+.card{background:var(--card);border:1px solid var(--border);border-radius:6px;padding:10px 14px;margin:8px 0}
+.wrong{border-left:5px solid var(--red)}.fine{border-left:5px solid var(--green)}
+ul{margin:4px 0;padding-left:20px}li{overflow-wrap:anywhere}.tw{overflow-x:auto}table{border-collapse:collapse;width:100%;background:var(--card)}th,td{border:1px solid var(--border);padding:4px 8px;text-align:left;vertical-align:top}th{background:var(--th)}
+.num{text-align:right;font-variant-numeric:tabular-nums}.muted{color:var(--muted)}code{background:var(--th);padding:0 3px;border-radius:3px}
+[hidden]{display:none!important}
+.graph,.log,.legend,.lanes{list-style:none;margin:0;padding:0}
+.legend{display:flex;flex-wrap:wrap;gap:4px 14px;margin:8px 0}.legend li,.lanes li{display:flex;align-items:center;gap:4px}.lanes{margin:4px 0 8px;color:var(--muted)}
+.key{display:inline-block;width:22px;border-top:2px dashed var(--line)}.key.dotted{border-top-style:dotted}
+.gr{display:flex;align-items:stretch;min-height:28px}.gut{display:flex;flex:none}
+.c{position:relative;width:22px;flex:none}.c::before,.c::after{content:"";position:absolute}
+.l-full::before{left:10px;top:0;bottom:0;border-left:2px solid var(--line)}.l-top::before{left:10px;top:0;height:13px;border-left:2px solid var(--line)}.l-bottom::before{left:10px;top:13px;bottom:0;border-left:2px solid var(--line)}
+.s-dashed::before{border-left-style:dashed}.s-dotted::before{border-left-style:dotted}
+.b-left::after{left:0;width:11px;top:12px;border-top:2px solid var(--line)}.b-right::after{left:11px;right:0;top:12px;border-top:2px solid var(--line)}.b-full::after{left:0;right:0;top:12px;border-top:2px solid var(--line)}
+.n{position:absolute;left:4px;top:6px;fill:var(--c);stroke:var(--c);stroke-width:1.5;stroke-linejoin:round}.n.o{fill:var(--card)}.n path.x{fill:none;stroke-width:3}
+.legend .n{position:static}
+.k-start,.k-resume,.k-end{--c:var(--blue)}.k-stop,.k-giveup{--c:var(--dred)}.k-crash,.k-reject{--c:var(--red)}.k-fix,.k-pr{--c:var(--green)}.k-retry,.k-wait,.k-timeout{--c:var(--orange)}.k-switch{--c:var(--purple)}.k-idle,.k-skip,.k-info{--c:var(--grey)}
+.gn{display:block;flex:1;min-width:0;padding:3px 6px;color:inherit;text-decoration:none;border-radius:4px;overflow-wrap:anywhere}.gn:hover{background:var(--hover)}.gn:focus-visible,a:focus-visible,summary:focus-visible,input:focus-visible,select:focus-visible,button:focus-visible{outline:2px solid var(--focus);outline-offset:1px}
+.gt{font-variant-numeric:tabular-nums;color:var(--muted)}.gm{color:var(--muted);margin-left:6px;font-size:12px}
+.gp{min-height:40px}.gap-label{align-self:center;color:var(--muted);font-style:italic;padding-left:6px}
+summary{cursor:pointer;font-weight:600;padding:4px 0}
+.filters{display:flex;flex-wrap:wrap;gap:6px 12px;margin:8px 0}.filters label{display:flex;align-items:center;gap:4px}.filters input[type=search]{width:12em;max-width:100%}
+.rec{border-bottom:1px solid var(--border);padding:4px 6px}.rec:target{outline:2px solid var(--focus)}.rec.hl{background:var(--hl)}
+.rh{display:flex;flex-wrap:wrap;gap:2px 10px}.rt,.rm,.rc,.rx{color:var(--muted);font-variant-numeric:tabular-nums}.rx{font-size:12px}
+.rd{margin:2px 0 0;white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace}
+@media (max-width:480px){main{padding:10px}.card{padding:8px 10px}.filters input[type=search]{width:100%}}
 `;
 
 const list = (items: string[]): string => `<ul>${items.map((i) => `<li>${escapeHtml(i)}</li>`).join("")}</ul>`;
@@ -26,45 +48,49 @@ const list = (items: string[]): string => `<ul>${items.map((i) => `<li>${escapeH
 function table(head: string[], rows: string[][], numeric: number[] = []): string {
   const th = head.map((h) => `<th>${escapeHtml(h)}</th>`).join("");
   const body = rows.map((r) => `<tr>${r.map((c, i) => `<td${numeric.includes(i) ? ' class="num"' : ""}>${escapeHtml(c)}</td>`).join("")}</tr>`).join("");
-  return `<table><tr>${th}</tr>${body}</table>`;
+  return `<div class="tw"><table><tr>${th}</tr>${body}</table></div>`;
 }
 
-/** An inline SVG: the night as a horizontal axis with wait spans, fallback periods and one tick per event. */
-export function timelineSvg(data: ReportData): string {
-  const width = 960;
-  const height = 150;
-  const left = 20;
-  const right = width - 20;
-  if (data.firstTime === undefined || data.lastTime === undefined) return `<svg viewBox="0 0 ${width} 40" role="img" aria-label="empty timeline"><text x="${left}" y="24" fill="#5b6573">no records</text></svg>`;
-  const start = Date.parse(data.firstTime);
-  const span = Math.max(1, Date.parse(data.lastTime) - start);
-  const x = (iso: string): number => left + ((Date.parse(iso) - start) / span) * (right - left);
-  const parts: string[] = [`<svg viewBox="0 0 ${width} ${height}" role="img" aria-label="timeline of the night">`];
-  for (const f of data.fallbacks) parts.push(`<rect x="${x(f.from).toFixed(1)}" y="30" width="${Math.max(2, x(f.to ?? f.from) - x(f.from)).toFixed(1)}" height="14" fill="#cfe9d6"><title>fallback ${escapeHtml(f.model)}</title></rect>`);
-  for (const w of data.waits) parts.push(`<rect x="${x(w.from).toFixed(1)}" y="50" width="${Math.max(2, x(w.to) - x(w.from)).toFixed(1)}" height="14" fill="${WAIT_COLORS[w.kind]}"><title>${w.kind} wait</title></rect>`);
-  parts.push(`<line x1="${left}" x2="${right}" y1="90" y2="90" stroke="#9aa4b1"/>`);
-  for (const e of data.timeline) {
-    const px = x(e.time).toFixed(1);
-    const tall = e.kind === "stop" || e.kind === "bad";
-    parts.push(`<line x1="${px}" x2="${px}" y1="${tall ? 72 : 80}" y2="100" stroke="${COLORS[e.kind]}" stroke-width="2"><title>${escapeHtml(`${e.time.slice(11, 19)} ${e.label}`)}</title></line>`);
+function prList(data: ReportData): string {
+  if (data.prs.length === 0) return "<p>None.</p>";
+  const items = data.prs.map((p) => {
+    const link = p.url.startsWith("https://") ? `<a href="${escapeHtml(p.url)}">${escapeHtml(p.url)}</a>` : "(no link recorded)";
+    return `<li>${link} ${escapeHtml(p.target)}${p.rule === undefined ? "" : `: ${escapeHtml(p.rule)}`}${p.files.length === 0 ? "" : ` in ${escapeHtml(p.files.join(", "))}`} (${p.issues} issue(s))</li>`;
+  });
+  return `<ul>${items.join("")}</ul>`;
+}
+
+function comparisonBlock(comparison: Comparison): string[] {
+  const out = ["<h2>Tonight vs last night</h2>", `<p>${escapeHtml(comparisonSummary(comparison))}</p>`];
+  if (comparison.previous !== undefined) {
+    const rows = [...comparison.rows, ...comparison.rules.map((r) => ({ ...r, label: `Playbook ${r.label}` })), { label: "Playbook fragile files", tonight: String(comparison.fragile.tonight), last: String(comparison.fragile.last) }];
+    out.push(table(["Measure", "Tonight", "Last night"], rows.map((r) => [r.label, r.tonight, r.last]), [1, 2]));
   }
-  parts.push(`<text x="${left}" y="124" fill="#5b6573" font-size="11">${escapeHtml(data.firstTime.slice(0, 16).replace("T", " "))}</text>`);
-  parts.push(`<text x="${right}" y="124" text-anchor="end" fill="#5b6573" font-size="11">${escapeHtml(data.lastTime.slice(0, 16).replace("T", " "))}</text>`);
-  parts.push(`<text x="${left}" y="22" fill="#5b6573" font-size="11">green band: on the fallback worker; orange: waiting for the model; blue: network; grey: SonarQube analysis. Red ticks are failures and stops.</text>`);
-  parts.push("</svg>");
-  return parts.join("");
+  return out;
 }
 
-/** The one-page dashboard: self-contained (inline CSS and SVG, no scripts, no external assets). */
+const INTRO_NONE = "The log has no records for this night.";
+
+function intro(data: ReportData): string {
+  if (data.firstTime === undefined) return INTRO_NONE;
+  return `${escapeHtml(data.firstTime)} to ${escapeHtml(data.lastTime ?? "")} (${formatDuration(data.durationMs)}), from ${data.records} log records. Computed from the log and the ledger; nothing is estimated. All times in this report are UTC.`;
+}
+
+/**
+ * The one-page dashboard: self-contained (inline CSS, SVG and one constant script, no external assets). It opens with
+ * what went wrong, then the numbers, the timeline as a graph and the full log. The script only adds filtering and
+ * highlighting: without it the graph and every log record are still plain HTML.
+ */
 export function renderHtml(data: ReportData, discord: DiscordStatus, comparison?: Comparison): string {
+  const graph = buildGraph(data.log, { interim: data.interim });
   const h: string[] = [];
-  h.push(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Night shift report ${escapeHtml(data.date)}</title><style>${CSS}</style></head><body><main>`);
-  h.push(`<h1>Night shift report ${escapeHtml(data.date)}</h1>`);
   h.push(
-    `<p class="muted">${data.firstTime === undefined ? "The log has no records for this night." : `${escapeHtml(data.firstTime)} to ${escapeHtml(data.lastTime ?? "")} (${formatDuration(data.durationMs)}), from ${data.records} log records. Computed from the log and the ledger; nothing is estimated.`}</p>`,
+    `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${contentSecurityPolicy()}"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Night shift report ${escapeHtml(data.date)}</title><style>${CSS}</style></head><body><main>`,
   );
+  h.push(`<h1>Night shift report ${escapeHtml(data.date)}</h1>`, `<p class="muted">${intro(data)}</p>`);
+  h.push('<nav aria-label="Jump to"><a href="#wrong">What went wrong</a> <a href="#prs">PRs</a> <a href="#timeline">Timeline</a> <a href="#logs">Actual logs</a></nav>');
   if (data.interim) h.push(`<p class="muted"><strong>${escapeHtml(INTERIM_NOTE)}</strong></p>`);
-  h.push("<h2>What went wrong</h2>");
+  h.push('<h2 id="wrong">What went wrong</h2>');
   if (data.wrong.length === 0) h.push('<div class="card fine">Nothing: the night had no early stop, crash, rejection, skip, give-up or wait.</div>');
   for (const s of data.wrong) h.push(`<div class="card wrong"><h3>${escapeHtml(s.title)}</h3>${list(s.items)}</div>`);
   h.push("<h2>Counts</h2>", table(["Measure", "Value"], countRows(data.counts), [1]));
@@ -75,27 +101,14 @@ export function renderHtml(data: ReportData, discord: DiscordStatus, comparison?
       : table(["Target", "Before", "After", "Fixed in open PRs"], data.sonar.map((s) => [s.target, num(s.before), num(s.after), String(s.inPrs)]), [1, 2, 3]),
     '<p class="muted">SonarQube counts the default branch, so "after" only moves when PRs are merged.</p>',
   );
-  h.push("<h2>PRs waiting for your approval</h2>");
-  h.push(
-    data.prs.length === 0
-      ? "<p>None.</p>"
-      : `<ul>${data.prs.map((p) => `<li>${p.url.startsWith("https://") ? `<a href="${escapeHtml(p.url)}">${escapeHtml(p.url)}</a>` : "(no link recorded)"} ${escapeHtml(p.target)}${p.rule === undefined ? "" : `: ${escapeHtml(p.rule)}`}${p.files.length === 0 ? "" : ` in ${escapeHtml(p.files.join(", "))}`} (${p.issues} issue(s))</li>`).join("")}</ul>`,
-  );
+  h.push('<h2 id="prs">PRs waiting for your approval</h2>', prList(data));
   h.push("<h2>Cost and tokens</h2>", `<p>${escapeHtml(fixSummary(data.usage))}.</p>`);
   h.push(table(["Worker", "Model", "Runs", "Fixes", "Tokens in", "Tokens out", "Cost (notional)"], data.usage.map((u) => [u.worker, u.model, String(u.runs), String(u.fixes), String(u.tokensIn), String(u.tokensOut), money(u.cost)]), [2, 3, 4, 5, 6]));
   h.push(`<p class="muted">Total: ${data.totals.tokensIn} tokens in, ${data.totals.tokensOut} tokens out, ${money(data.totals.cost)}.</p>`);
-  if (comparison !== undefined) {
-    h.push("<h2>Tonight vs last night</h2>", `<p>${escapeHtml(comparisonSummary(comparison))}</p>`);
-    if (comparison.previous !== undefined) {
-      const rows = [...comparison.rows, ...comparison.rules.map((r) => ({ ...r, label: `Playbook ${r.label}` })), { label: "Playbook fragile files", tonight: String(comparison.fragile.tonight), last: String(comparison.fragile.last) }];
-      h.push(table(["Measure", "Tonight", "Last night"], rows.map((r) => [r.label, r.tonight, r.last]), [1, 2]));
-    }
-  }
-  h.push("<h2>Timeline</h2>", timelineSvg(data));
-  const shown = data.timeline.slice(0, 200);
-  h.push(`<ul>${shown.map((e) => `<li><span style="color:${COLORS[e.kind]}">&#9679;</span> ${escapeHtml(e.time.slice(11, 19))} ${escapeHtml(e.label)}</li>`).join("")}</ul>`);
-  if (data.timeline.length > shown.length) h.push(`<p class="muted">… and ${data.timeline.length - shown.length} more event(s) in the log.</p>`);
+  if (comparison !== undefined) h.push(...comparisonBlock(comparison));
+  h.push('<h2 id="timeline">Timeline</h2>', renderGraph(graph));
+  h.push(renderLog(data.log, graph, data.date));
   h.push(`<h2>Notifications</h2><p>Discord: ${escapeHtml(discord.state)}${discord.detail === "" ? "" : ` (${escapeHtml(discord.detail)})`}.</p>`);
-  h.push("</main></body></html>");
+  h.push(`<script>${PAGE_SCRIPT}</script></main></body></html>`);
   return h.join("\n");
 }

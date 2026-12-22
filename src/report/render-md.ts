@@ -89,7 +89,7 @@ export function renderMarkdown(data: ReportData, discord: DiscordStatus, compari
       out.push(...table(["Measure", "Tonight", "Last night"], [...comparison.rows, ...comparison.rules.map((r) => ({ ...r, label: `Playbook ${r.label}` })), { label: "Playbook fragile files", tonight: String(comparison.fragile.tonight), last: String(comparison.fragile.last) }].map((r) => [r.label, r.tonight, r.last])), "");
     }
   }
-  out.push("## Timeline", "");
+  out.push("## Timeline", "", "The HTML report next to this file has the timeline as a graph of connected nodes and the full log of every record (\"Actual logs\"); this list is the short form.", "");
   const shown = data.timeline.slice(0, 200);
   out.push(...shown.map((e) => `- ${e.time.slice(11, 19)} ${e.label}`));
   if (data.timeline.length > shown.length) out.push(`- … and ${data.timeline.length - shown.length} more event(s) in the log`);
