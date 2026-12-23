@@ -267,8 +267,8 @@ describe("demo pieces", () => {
 
   it("the recorded issues all pass Triage's real rules, and every issue has a patch", () => {
     const issues = JSON.parse(readFileSync(demoLayout({ cwd: tmp() }).issuesFile, "utf8")) as { issues: { key: string; rule: string }[] };
-    const rules = JSON.parse(readFileSync(join(ROOT, "rules.json"), "utf8")) as { allowlist: string[] };
     const layout = demoLayout({ cwd: tmp() });
+    const rules = JSON.parse(readFileSync(layout.rulesFile, "utf8")) as { allowlist: string[] };
     for (const issue of issues.issues) {
       expect(rules.allowlist).toContain(issue.rule);
       expect(existsSync(patchFile(layout.patchesDir, issue.key, false))).toBe(true);

@@ -189,7 +189,7 @@ What is **recorded**:
 - the SonarQube issues (`demo/sonar-issues.json`, a saved `api/issues/search` response, not live);
 - the fixes (`demo/patches/`): by default the Fixer applies a recorded patch instead of asking a model, and every FIX line says `fix: recorded patch (offline demo, no model)`. Nothing claims a model made a fix it did not make. One recorded first patch deliberately breaks a test, so the demo shows a real reject, retry and pass.
 
-What is **real**: the Scout and its Sonar response parsing, Triage with the real `rules.json` allowlist and caps, the ledger with idempotency keys and per-step checkpoints, the Fixer (git worktrees, diff caps, commits), the Verifier's diff caps and signature check, the fixture's own `node --test` and a lint stand-in, a push to a bare local "fork", the local PR record (`.demo/state/pull-requests.json`, nothing on GitHub), the Reporter (`.demo/runs/demo-report.md`) and the resume.
+What is **real**: the Scout and its Sonar response parsing, Triage with the real caps and denials (the demo's own `demo/rules.json` also lists S3403 and S1848, which the shipped `rules.json` no longer allows, so the six recorded issues stay), the ledger with idempotency keys and per-step checkpoints, the Fixer (git worktrees, diff caps, commits), the Verifier's diff caps and signature check, the fixture's own `node --test` and a lint stand-in, a push to a bare local "fork", the local PR record (`.demo/state/pull-requests.json`, nothing on GitHub), the Reporter (`.demo/runs/demo-report.md`) and the resume.
 
 Everything is written under `.demo/` (gitignored): its own state, runs, clones, worktrees and fork. The demo never touches `state/`, `runs/`, `workdir/` or `worktrees/`, and never calls GitHub or SonarQube.
 
@@ -260,7 +260,7 @@ After the second run the local fork holds exactly 6 `night-crew/...` branches, 6
 ## Configuration
 
 - `targets.json`: repos, upstreams, SonarQube project keys, branches and install/test/lint commands.
-- `rules.json`: rule allowlist, denied rules, denied paths and file names, group caps.
+- `rules.json`: rule allowlist, denied rules, denied paths and file names, group caps. S3403 and S1848 are off the allowlist: the review of Run #2 (`docs/runs/2026-12-23-pr-review.md`) found that the shortest way to silence them makes the code worse. The offline demo reads `demo/rules.json` instead.
 - `.env`: see `.env.example` (Sonar URL, org and optional token, directories, provider switch).
   - `WORKDIR_DIR` (default `workdir`): one clone per target, `<owner>__<repo>`.
   - `WORKTREES_DIR` (default `worktrees`): one git worktree per issue group, `<target>/<idempotency-key>`.

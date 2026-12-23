@@ -153,12 +153,25 @@ describe("rules", () => {
     expect(() => parseRules(json)).toThrow(message);
   });
 
-  it("loads the committed rules.json with the 12 allowlisted rules and the caps", () => {
+  it("loads the committed rules.json with the 9 allowlisted rules and the caps", () => {
     const rules = loadRules(join(import.meta.dirname, "..", "rules.json"));
-    expect(rules.allowlist).toHaveLength(12);
+    expect(rules.allowlist).toHaveLength(9);
     expect(rules.denyRules).toContain("S4036");
     expect(rules.maxLinesPerGroup).toBe(40);
     expect(rules.maxFilesPerGroup).toBe(3);
+  });
+
+  it("keeps the rules the 23 December review found unsafe off the shipped allowlist, but in the demo's own file", () => {
+    const unsafe = ["javascript:S3403", "javascript:S1848", "typescript:S1848"];
+    const shipped = loadRules(join(import.meta.dirname, "..", "rules.json"));
+    const demo = loadRules(join(import.meta.dirname, "..", "demo", "rules.json"));
+    for (const rule of unsafe) {
+      expect(shipped.allowlist).not.toContain(rule);
+      expect(shipped.ruleNames).not.toHaveProperty([rule]);
+      expect(demo.allowlist).toContain(rule);
+    }
+    expect(demo.allowlist).toEqual(expect.arrayContaining(shipped.allowlist));
+    expect({ ...demo, allowlist: [], ruleNames: {} }).toEqual({ ...shipped, allowlist: [], ruleNames: {} });
   });
 });
 
