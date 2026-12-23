@@ -1,8 +1,49 @@
 # night-crew
 
-An [Omega](https://github.com/future-agi/omega) agent team that pays down tech debt every night. For each target GitHub repo it reads the open SonarQube Cloud issues, keeps only the safe ones, and groups them into one pull request per file per rule.
+**An agent team that pays down tech debt while you sleep.** Every night it reads your open SonarQube Cloud issues, keeps the safe ones, hands each to [Tirion](https://github.com/tirioncode/tirion) to fix, and opens a pull request that counts only when your tests and SonarQube pass it. It runs on [Omega](https://github.com/future-agi/omega), so a crash at 3 AM costs one step, not the night. In the morning you get a report that starts with what went wrong.
 
-**Status: phase 2.** Scout, Triage, the Fixer (a supervised Tirion worker) and the strict Verifier are real: a fix becomes a pull request on the fork (a normal one, not a draft: SonarQube Cloud does not analyse drafts), is checked against SonarQube Cloud's own analysis of that PR, and only then is accepted. Nothing is ever merged, and nothing touches an upstream repo. `--dry-run` keeps both agents as stubs.
+Nothing is ever merged automatically, and nothing touches the original projects: every PR stays on a fork until a person approves it.
+
+## One real night
+
+Run #2 worked alone from 20:07 to 03:44 IST on 22 and 23 December 2026, on forks of three open source projects.
+
+| | mathjs | tabulator | openlayers | Total |
+| --- | --- | --- | --- | --- |
+| PRs with tests and the SonarQube gate passed | 33 | 30 | 39 | **102** |
+| Gave up, with the reason in the report | 1 | 4 | 0 | **5** |
+
+- **7 h 36 min on a single start.** It waited out a network drop, a SonarQube timeout and a model usage limit by itself, then stopped cleanly when the disk ran low.
+- **Read it yourself:** the [morning report](runs/2026-12-23-report.md) (download the [HTML version](runs/2026-12-23-report.html) for the timeline and searchable log), the [raw log](runs/2026-12-23.log) and the [notes](docs/runs/2026-12-23-run2-notes.md).
+- **What we do not claim:** a green gate is not a good fix. A [review of all 102 diffs](docs/runs/2026-12-23-pr-review.md) found 91 that look right and 11 that should not be merged as they are. In mathjs, lint did not really run during the night; it was checked afterwards, and that is written down too.
+
+[Run #1](docs/runs/2026-12-22-run1-notes.md) (fabric.js and transform, 42 PRs) holds the real pull-the-plug test: `kill -9` in the middle of a job, then a restart that continued with the same PR.
+
+## Try it in one minute
+
+No accounts, tokens or network needed after the install:
+
+```bash
+npm ci
+npm run demo      # press Ctrl+C in the middle of a step
+npm run demo      # RESUMED at issue N step M: nothing finished is done again
+```
+
+The demo runs the real pipeline on a small bundled repo with recorded issues and patches. `npm run demo -- --live` uses the real Tirion worker. Details: [Demo mode](#demo-mode).
+
+## How Tirion, SonarQube and Omega work together
+
+```
+SonarQube issues -> Scout -> Triage -> Fixer -> Verifier -> Pull request -> Morning report
+                                         |         |
+                                       Tirion    your tests, lint and the SonarQube gate
+                                         ^         |
+                                         +---------+  a failed check goes back with the exact reason (2 retries)
+```
+
+- **Tirion writes every fix.** The crew never edits code itself. Tirion also wrote most of this project.
+- **SonarQube decides.** It supplies the work and then judges it: the original issue must be gone, the gate must pass and no new issue may appear.
+- **Omega keeps the night going.** Each step is checkpointed, finished tool steps replay from a journal, Tirion runs as a supervised subagent in a sandbox, and a playbook in Omega's memory carries each rule's results and the reasons for past rejections into the next night.
 
 ## The agents
 
