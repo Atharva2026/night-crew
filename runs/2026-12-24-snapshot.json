@@ -1,0 +1,3670 @@
+{
+  "date": "2026-12-24",
+  "counts": {
+    "Fixed": 87,
+    "PRs ready for approval": 85,
+    "Rejected": 4,
+    "Skipped": 0,
+    "Gave up": 5,
+    "Regressions": 1,
+    "Retries used": 36
+  },
+  "cost": 11.15,
+  "playbook": {
+    "rules": [
+      {
+        "rule": "javascript:S1751",
+        "attempts": 1,
+        "successes": 1,
+        "gateRejections": 0,
+        "testFailures": 0,
+        "costTotal": 0.1,
+        "costSamples": 1,
+        "lastRejections": [],
+        "successRate": 1,
+        "avgCost": 0.1,
+        "deprioritized": false
+      },
+      {
+        "rule": "javascript:S1848",
+        "attempts": 182,
+        "successes": 7,
+        "gateRejections": 0,
+        "testFailures": 0,
+        "costTotal": 0.7299999999999999,
+        "costSamples": 9,
+        "lastRejections": [
+          "rule switched off after the review of Run #2",
+          "rule switched off after the review of Run #2",
+          "rule switched off after the review of Run #2"
+        ],
+        "successRate": 0.038461538461538464,
+        "avgCost": 0.08111111111111109,
+        "deprioritized": true
+      },
+      {
+        "rule": "javascript:S3403",
+        "attempts": 45,
+        "successes": 7,
+        "gateRejections": 0,
+        "testFailures": 0,
+        "costTotal": 0.9999999999999998,
+        "costSamples": 10,
+        "lastRejections": [
+          "rule switched off after the review of Run #2",
+          "rule switched off after the review of Run #2",
+          "rule switched off after the review of Run #2"
+        ],
+        "successRate": 0.15555555555555556,
+        "avgCost": 0.09999999999999998,
+        "deprioritized": true
+      },
+      {
+        "rule": "javascript:S7773",
+        "attempts": 187,
+        "successes": 174,
+        "gateRejections": 0,
+        "testFailures": 0,
+        "costTotal": 14.200000000000001,
+        "costSamples": 187,
+        "lastRejections": [
+          "worker reported fixed but changed nothing",
+          "The Verifier's diff check against main failed: - signatures in src/ol/render/canvas.js could not be checked (a declaration starting on line 226 is too long to read); rejected to be safe The Fixer could not correct it: could not fix on retry: the verifier's rejection comes from the unchanged 110-line",
+          "The Verifier's diff check against main failed: - src/ol/reproj/Triangulation.js: isFinite(sourceQuadExtent[0]) became Number.isFinite(sourceQuadExtent[0]), but sourceQuadExtent[0] is not clearly a number, so the result changes for strings and BigNumbers. Write Number.isFinite(Number(sourceQuadExtent"
+        ],
+        "successRate": 0.93048128342246,
+        "avgCost": 0.07593582887700535,
+        "deprioritized": false
+      },
+      {
+        "rule": "typescript:S1751",
+        "attempts": 2,
+        "successes": 2,
+        "gateRejections": 0,
+        "testFailures": 0,
+        "costTotal": 0.21000000000000002,
+        "costSamples": 2,
+        "lastRejections": [],
+        "successRate": 1,
+        "avgCost": 0.10500000000000001,
+        "deprioritized": false
+      },
+      {
+        "rule": "typescript:S1848",
+        "attempts": 3,
+        "successes": 2,
+        "gateRejections": 0,
+        "testFailures": 0,
+        "costTotal": 0.22,
+        "costSamples": 2,
+        "lastRejections": [
+          "rule switched off after the review of Run #2"
+        ],
+        "successRate": 0.6666666666666666,
+        "avgCost": 0.11,
+        "deprioritized": false
+      },
+      {
+        "rule": "typescript:S2187",
+        "attempts": 3,
+        "successes": 3,
+        "gateRejections": 0,
+        "testFailures": 0,
+        "costTotal": 0.39,
+        "costSamples": 3,
+        "lastRejections": [],
+        "successRate": 1,
+        "avgCost": 0.13,
+        "deprioritized": false
+      },
+      {
+        "rule": "typescript:S2310",
+        "attempts": 2,
+        "successes": 1,
+        "gateRejections": 0,
+        "testFailures": 0,
+        "costTotal": 0.44,
+        "costSamples": 2,
+        "lastRejections": [
+          "The Verifier's diff check against master failed: - signatures in src/transform/footnote-data.ts could not be checked (unbalanced brackets); rejected to be safe (after 2 Fixer retries)"
+        ],
+        "successRate": 0.5,
+        "avgCost": 0.22,
+        "deprioritized": false
+      },
+      {
+        "rule": "typescript:S6671",
+        "attempts": 2,
+        "successes": 1,
+        "gateRejections": 0,
+        "testFailures": 0,
+        "costTotal": 0.22999999999999998,
+        "costSamples": 2,
+        "lastRejections": [
+          "could not fix: rejecting with `SignalAbortedError` breaks the existing abort test in `objectEnlive.spec.ts`, which is outside the allowed files."
+        ],
+        "successRate": 0.5,
+        "avgCost": 0.11499999999999999,
+        "deprioritized": false
+      },
+      {
+        "rule": "typescript:S7727",
+        "attempts": 3,
+        "successes": 2,
+        "gateRejections": 0,
+        "testFailures": 0,
+        "costTotal": 0.36,
+        "costSamples": 3,
+        "lastRejections": [
+          "worker reported fixed but changed nothing"
+        ],
+        "successRate": 0.6666666666666666,
+        "avgCost": 0.12,
+        "deprioritized": false
+      },
+      {
+        "rule": "typescript:S7773",
+        "attempts": 26,
+        "successes": 24,
+        "gateRejections": 0,
+        "testFailures": 0,
+        "costTotal": 2.0300000000000007,
+        "costSamples": 26,
+        "lastRejections": [
+          "The Verifier's diff check against master failed: - commit subject is 105 characters, over 100 (after 2 Fixer retries)",
+          "The Verifier's diff check against master failed: - vitest.config.ts is a configuration file The Fixer could not correct it: could not fix on retry: the issue is in `vitest.config.ts`, which the rules forbid changing as a configuration file, so fixing it and passing the verifier conflict."
+        ],
+        "successRate": 0.9230769230769231,
+        "avgCost": 0.0780769230769231,
+        "deprioritized": false
+      },
+      {
+        "rule": "typescript:S8784",
+        "attempts": 2,
+        "successes": 2,
+        "gateRejections": 0,
+        "testFailures": 0,
+        "costTotal": 0.26,
+        "costSamples": 2,
+        "lastRejections": [],
+        "successRate": 1,
+        "avgCost": 0.13,
+        "deprioritized": false
+      }
+    ],
+    "files": [
+      {
+        "file": "documentation/demos/fcose-gene/code.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "documentation/js/cytoscape.cjs.js",
+        "attempts": 2,
+        "successes": 1,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "e2e/tests/list/list-basic.spec.ts",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "e2e/tests/list/list-no-reset.spec.ts",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "e2e/tests/list/list-note.spec.ts",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "examples/08-frozen-responsive.html",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "examples/browser/rocket_trajectory_optimization.html",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "examples/button-title.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "examples/chaikin.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "examples/cluster.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "examples/cog-colors.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "examples/cog-stretch.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "examples/color-manipulation.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "examples/custom-circle-render.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "examples/drag-and-drop-custom-mvt.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "examples/earthquake-clusters.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "examples/earthquake-custom-symbol.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "examples/export-map.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "examples/extent-constrained.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "examples/filter-points-webgl.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "examples/filter-webgl-line.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "examples/geolocation.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "examples/geozarr-groups.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "examples/geozarr-storytelling.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "examples/geozarr-stretch.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "examples/heatmap-earthquakes.js",
+        "attempts": 2,
+        "successes": 2,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "examples/heatmap-trajectories.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "examples/hit-tolerance.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "examples/icon-scale.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "examples/icon-sprite-webgl.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "examples/igc.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "examples/kml-earthquakes.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "examples/layer-group.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "examples/layer-opacity.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "examples/layer-z-index.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "examples/multiple-cogs.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "examples/numpytile.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "examples/permalink.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "examples/region-growing.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "examples/scale-line.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "examples/style-renderer.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "examples/tiled-layer-rendering-in-offscreen-canvas.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "examples/vector-labels.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "examples/webgl-draw-line.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "examples/webgl-sea-level.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "examples/webgl-tile-style.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "examples/wms-custom-proj.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "packages/core/src/canvas/DOMManagers/util.ts",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "packages/core/src/color/Color.ts",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "packages/core/src/color/util.ts",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "packages/core/src/gradient/Gradient.spec.ts",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "packages/core/src/gradient/Gradient.ts",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "packages/core/src/gradient/parser/parseColorStops.ts",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "packages/core/src/gradient/parser/parseCoords.ts",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "packages/core/src/parser/applyViewboxTransform.ts",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "packages/core/src/parser/normalizeValue.ts",
+        "attempts": 2,
+        "successes": 2,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "packages/core/src/parser/parseFontDeclaration.ts",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "packages/core/src/parser/parsePointsAttribute.ts",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "packages/core/src/parser/parseTransformAttribute.ts",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "packages/core/src/parser/percent.ts",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "packages/core/src/Shadow.ts",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "packages/core/src/shapes/IText/ITextBehavior.ts",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "packages/core/src/shapes/Object/StackedObject.spec.ts",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "packages/core/src/shapes/Polyline.ts",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "packages/core/src/shapes/Text/StyledText.ts",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "packages/core/src/shapes/Textbox.ts",
+        "attempts": 2,
+        "successes": 2,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "packages/core/src/util/internals/ifNaN.ts",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "packages/core/src/util/lang_string.ts",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "packages/core/src/util/misc/objectEnlive.ts",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "packages/core/src/util/misc/svgParsing.ts",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "packages/core/src/util/misc/toFixed.ts",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "packages/core/src/util/path/index.ts",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "packages/e2e/fixtures/base.ts",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "packages/e2e/tests/guidelines/align-between-objects/index.ts",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "packages/e2e/tests/visual-output/rendering/testcases/free-draw.ts",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "packages/e2e/tests/visual-output/rendering/testcases/generic-rendering.ts",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "packages/website/src/content/demo/dynamic-patterns/code.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "packages/website/src/content/demo/free-drawing/code.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "packages/website/src/content/demo/video-element/code.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/constants.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/core/animation/cubic-bezier.mjs",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/core/animation/spring.mjs",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/core/function/typed.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/core/viewport.mjs",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/database.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/date-time.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/engineering.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/expression/parse.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/expression/transform/bitAnd.transform.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/expression/transform/bitOr.transform.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/expression/transform/print.transform.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/extensions/layout/cose.mjs",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/extensions/renderer/base/coord-ele-math/coords.mjs",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/extensions/renderer/canvas/drawing-edges.mjs",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/extensions/renderer/canvas/drawing-label-text.mjs",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/extensions/renderer/canvas/ele-texture-cache.mjs",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/extensions/renderer/canvas/webgl/drawing-elements-webgl.mjs",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/financial.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/function/algebra/rationalize.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/function/algebra/simplifyConstant.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/function/arithmetic/invmod.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/function/arithmetic/mod.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/function/arithmetic/norm.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/function/arithmetic/pow.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/function/arithmetic/sqrt.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/function/matrix/range.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/function/probability/gamma.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/function/special/erf.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/function/special/zeta.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/function/utils/hasNumericValue.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/information.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/is.mjs",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/js/core/column/Column.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/js/core/ColumnManager.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/js/core/RowManager.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/js/core/Tabulator.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/js/modules/Clipboard/Clipboard.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/js/modules/ColumnCalcs/defaults/calculations.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/js/modules/DataTree/DataTree.js",
+        "attempts": 2,
+        "successes": 2,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/js/modules/Edit/defaults/editors/number.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/js/modules/Edit/defaults/editors/progress.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/js/modules/Edit/defaults/editors/range.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/js/modules/Edit/defaults/editors/star.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/js/modules/Edit/Edit.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/js/modules/Edit/inputMask.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/js/modules/Edit/List.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/js/modules/Filter/defaults/filters.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/js/modules/Format/defaults/formatters/datetimediff.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/js/modules/Format/defaults/formatters/money.js",
+        "attempts": 2,
+        "successes": 2,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/js/modules/Format/defaults/formatters/progress.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/js/modules/Format/defaults/formatters/star.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/js/modules/Format/defaults/formatters/traffic.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/js/modules/Keybindings/Keybindings.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/js/modules/Layout/defaults/modes/fitColumns.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/js/modules/Page/Page.js",
+        "attempts": 2,
+        "successes": 2,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/js/modules/ResizeColumns/ResizeColumns.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/js/modules/SelectRange/SelectRange.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/js/modules/SelectRow/SelectRow.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/js/modules/Sort/defaults/sorters/alphanum.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/js/modules/Sort/defaults/sorters/number.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/js/modules/Sort/Sort.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/js/modules/Validate/defaults/validators.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/json/replacer.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/math-trig.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/math.mjs",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/ol/color.js",
+        "attempts": 2,
+        "successes": 1,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/ol/control/OverviewMap.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/ol/control/Rotate.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/ol/control/ScaleLine.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/ol/control/ZoomSlider.js",
+        "attempts": 2,
+        "successes": 1,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/ol/css.js",
+        "attempts": 2,
+        "successes": 1,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/ol/dom.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/ol/expr/cpu.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/ol/expr/gpu.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/ol/extent.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/ol/format/GeoJSON.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/ol/format/GML2.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/ol/format/GML3.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/ol/format/GPX.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/ol/format/IGC.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/ol/format/IIIFInfo.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/ol/format/JSONFeature.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/ol/format/KML.js",
+        "attempts": 2,
+        "successes": 0,
+        "failures": 2,
+        "testFailures": 0,
+        "fragile": true
+      },
+      {
+        "file": "src/ol/format/MVT.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/ol/format/OSMXML.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/ol/format/WFS.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/ol/format/WKB.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/ol/format/WKT.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/ol/format/WMTSCapabilities.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/ol/format/xsd.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/ol/geom/flat/closest.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/ol/geom/flat/interiorpoint.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/ol/geom/flat/interpolate.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/ol/geom/Geometry.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/ol/interaction/DragZoom.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/ol/interaction/Draw.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/ol/interaction/Interaction.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/ol/interaction/Link.js",
+        "attempts": 2,
+        "successes": 1,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/ol/interaction/Modify.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/ol/interaction/tracing.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/ol/layer/Flow.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/ol/layer/Graticule.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/ol/layer/WebGLTile.js",
+        "attempts": 2,
+        "successes": 1,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/ol/Map.js",
+        "attempts": 2,
+        "successes": 1,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/ol/obj.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/ol/proj/utm.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/ol/render/canvas.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/ol/render/canvas/Executor.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/ol/render/canvas/ExecutorGroup.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/ol/render/canvas/Immediate.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/ol/render/canvas/TextBuilder.js",
+        "attempts": 2,
+        "successes": 1,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/ol/render/webgl/renderinstructions.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/ol/renderer/canvas/VectorLayer.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/ol/renderer/canvas/VectorTileLayer.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/ol/renderer/Composite.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/ol/renderer/vector.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/ol/reproj.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/ol/reproj/DataTile.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/ol/reproj/glreproj.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/ol/reproj/Tile.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/ol/reproj/Triangulation.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/ol/source/GeoTIFF.js",
+        "attempts": 2,
+        "successes": 1,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/ol/source/GeoZarr.js",
+        "attempts": 2,
+        "successes": 1,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/ol/source/Google.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/ol/source/IIIF.js",
+        "attempts": 2,
+        "successes": 1,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/ol/source/ogcTileUtil.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/ol/source/Vector.js",
+        "attempts": 2,
+        "successes": 1,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/ol/source/wms.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/ol/string.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/ol/structs/LRUCache.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/ol/style/Icon.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/ol/style/Style.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/ol/tilegrid/TileGrid.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/ol/transform.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/ol/uri.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/ol/VectorRenderTile.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/ol/View.js",
+        "attempts": 2,
+        "successes": 1,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/ol/webgl/Canvas.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/ol/webgl/TileTexture.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/ol/xml.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/plain/number/arithmetic.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/plain/number/probability.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/selector/expressions.mjs",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/statistical.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/style/container.mjs",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/style/parse.mjs",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/text.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/transform/footnote-data.ts",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/transform/highlighter/renderer.ts",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/transform/plugins/changelog/index.ts",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/transform/plugins/checkbox/checkbox.ts",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/transform/plugins/term/core.ts",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/transform/sanitize-core.ts",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/type/boolean.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/type/fraction/function/fraction.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/type/matrix/Range.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/type/number.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/type/unit/physicalConstants.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/type/unit/Unit.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/util/colors.mjs",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/utils/bigint.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/utils/bignumber/bitwise.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/utils/common.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/utils/criteria-eval.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "src/utils/number.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/collection-affinity-propagation.mjs",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/collection-style.mjs",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/core-init.mjs",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/financial.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/information.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/math-trig.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/modules/math.mjs",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/circle-style/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/cog-f32-nodata-explicit-nan/main.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/declutter-image-text-dependencies/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/deferred-render-order/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/fill-pattern/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/full-build/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/geometry-geographic/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/geotiff-not-cog/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/graticule/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/heatmap-layer-opacity/main.js",
+        "attempts": 2,
+        "successes": 1,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/heatmap-layer-shapes/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/heatmap-layer/main.js",
+        "attempts": 2,
+        "successes": 1,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/icon-opacity/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/icon-sprite/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/icon-symbol-svg/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/icon-symbol-width-height/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/icon-symbol/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/image-no-stretch-interpolate-false/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/image-stretched-interpolate-false/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/immediate-geographic-feature/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/immediate-geographic/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/immediate-pixel-ratio/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/layer-clipping/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/layer-group/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/layer-image-extent-rotation-geographic/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/layer-image-extent-rotation/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/layer-image-wrapx/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/layer-image/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/layer-tile-canvas-target-pixelratio/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/layer-tile-extent-geographic/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/layer-tile-extent/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/layer-tile-opacity/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/layer-tile-simple/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/layer-tile-stack-opacity/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/layer-tile-transition/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/layer-tile-webgl/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/layer-vector-background-empty/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/layer-vector-background-over/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/layer-vector-background/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/layer-vector-canvaspattern-rotation/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/layer-vector-declutter-view-rotation/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/layer-vector-extent-geographic/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/layer-vector-extent-rotation-declutter/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/layer-vector-extent-rotation/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/layer-vector-multi-world-cross-180/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/layer-vector-multi-world-declutter/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/layer-vector-multi-world/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/layer-vector-polygon-partial/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/layer-vector-polygon/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/layer-vectorimage-background/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/layer-vectorimage-extent-rotation-intersection/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/layer-vectorimage-extent-rotation/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/layer-vectorimage-rotation/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/layer-vectortile-extent/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/layer-vectortile-icon-label/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/layer-vectortile-no-renderbuffer/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/layer-vectortile-opacity-declutter/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/layer-vectortile-opacity-layergroup-rendermode-vector/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/layer-vectortile-opacity-layergroup/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/layer-vectortile-opacity/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/layer-vectortile-overlap-declutter/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/layer-vectortile-overlap-no-declutter/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/layer-vectortile-overlaps-false/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/layer-vectortile-overzoom-text/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/layer-vectortile-renderbuffer/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/layer-vectortile-rendermode-vector-opacity/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/layer-vectortile-rendermode-vector/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/layer-vectortile-reprojected/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/layer-vectortile-rotate-text/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/layer-vectortile-rotate-vector/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/layer-vectortile-simple/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/layer-vectortile-z-index/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/linestring-style-css-filter/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/linestring-style-offset-closed/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/linestring-style-offset/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/linestring-style-opacity/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/linestring-style-rotation/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/linestring-style-text-repeat/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/linestring-style/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/map-text-align/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/map/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/multilinestring-clip-extent/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/multilinestring-style-offset-immediate/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/multilinestring-style-offset/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/multipoint-style/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/point-style/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/polygon-style-gradient-pattern/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/polygon-style-stroke-offset/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/polygon-style/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/postrender-immediate/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/regularshape-style/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/reproj-azimuthal-equal-area/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/reproj-image-no-stretch-interpolate-false/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/reproj-image-stretched-interpolate-false/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/reproj-image-svg/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/reproj-image-wrapx/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/reproj-image/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/reproj-tile-4326-debug/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/reproj-tile-4326/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/reproj-tile-5070/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/reproj-tile-54009/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/reproj-tile-dateline-merc/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/reproj-tile-interpolate-false/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/reproj-tile-no-wrap/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/reproj-tile-none-square/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/reproj-tile-northpole/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/reproj-tile-retina/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/rich-text-justify-style/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/rich-text-multiline/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/rich-text-style/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/rotated-view/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/rtl-text-align/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/single-layer/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/source-image-wms-blurry/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/source-imagewms-blurry/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/source-raster/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/source-tilewms-gutter0/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/source-tilewms-gutter20/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/source-tms/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/source-vectortile-declutter/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/stacking/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/text-style-offset/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/text-style/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/tile-interpolate-false/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/vector-id/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/vector-style-rules/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/vector-zindex/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/webgl-circles/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/webgl-data-tile-3-band/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/webgl-data-tile-6-band/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/webgl-data-tile-8-band/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/webgl-data-tile-clip-extent-reproj/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/webgl-data-tile-clip-extent/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/webgl-data-tile-interpolate-false/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/webgl-data-tile-interpolate-gutter/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/webgl-data-tile-interpolate-true/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/webgl-data-tile-loosely-packed/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/webgl-data-tile-no-wrap/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/webgl-data-tile-tilepixelratio2/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/webgl-fill-pattern-zoomed-in/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/webgl-holes/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/webgl-icons/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/webgl-invisible-group/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/webgl-layer-extent/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/webgl-line-metric/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/webgl-line-zoomed-in/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/webgl-line/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/webgl-mixed-layers/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/webgl-multiple-layers/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/webgl-opacity/main.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/webgl-palette/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/webgl-points-geographic/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/webgl-points-rotation/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/webgl-points/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/webgl-precompose-event/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/webgl-reproj-float-interpolate-false/main.js",
+        "attempts": 2,
+        "successes": 1,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/webgl-reproj-float/main.js",
+        "attempts": 2,
+        "successes": 1,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/webgl-reproj-interpolate-false/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/webgl-reproj-no-wrap/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/webgl-reproj/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/webgl-shapes/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/webgl-source-extent/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/webgl-text-style/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/webgl-tile-aspect-ratio/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/webgl-tile-layer-style-color-array/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/webgl-tile-layer-style-color-color/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/webgl-tile-multisource/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/webgl-tile-no-wrap/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/webgl-tile-non-square/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/webgl-tile-preload/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/webgl-tile-range/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/webgl-tilewms-gutter20/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/webgl-vector/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/zoomify-no-zdirection/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/rendering/cases/zoomify-zdirection/main.js",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/text.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/typescript-tests/testTypes.ts",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/typescript/cases/webgl-tile-layer.ts",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "test/utils/common.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "tools/approx.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "tools/matrixmarket.js",
+        "attempts": 1,
+        "successes": 1,
+        "failures": 0,
+        "testFailures": 0,
+        "fragile": false
+      },
+      {
+        "file": "vitest.config.ts",
+        "attempts": 1,
+        "successes": 0,
+        "failures": 1,
+        "testFailures": 0,
+        "fragile": false
+      }
+    ]
+  }
+}
