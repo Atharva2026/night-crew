@@ -67,6 +67,7 @@ export function buildTask(input: TaskInput): string {
     "Rules for this change:",
     "- Make the smallest correct change that resolves exactly these issues.",
     `- Change at most ${input.rules.maxLinesPerGroup} lines in at most ${input.rules.maxFilesPerGroup} files, and only the files listed above.`,
+    "- Never silence a rule without improving the code: no == for ===, no unused variable or dummy call added to look used, no shorter way that changes what the code does. If the only way to make the warning go away is one of these, change nothing and answer could_not_fix instead.",
     "- Do not change public APIs.",
     "- Do not change lockfiles, configuration files, anything under .github/ or scripts/.",
     "- Do not run installs (npm, pnpm, yarn or any package manager install); the dependencies are not available and are not needed.",
