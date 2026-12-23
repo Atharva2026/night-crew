@@ -15,6 +15,8 @@ export type Baseline = {
   lintExit: number;
   /** Lint problem lines on the default branch, without line numbers. */
   lintProblems: string[];
+  /** Why the lint could not run on the default branch (exit 2 or higher and no problem lines), when that is so. Older records have none. */
+  lintNotRun?: string;
   recordedAt: string;
 };
 

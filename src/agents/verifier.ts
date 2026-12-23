@@ -14,11 +14,11 @@ import { StopSignal, type StopCheck } from "../state/guard.js";
 import { judgeAnalysis, type PrAnalysis, type SonarPrClient } from "../sonar/pr.js";
 import type { CommandReport, FileGroupLedger, GroupRecord, SonarVerdict, VerifyProgress } from "../state/ledger.js";
 import { BaselineStore, type Baseline } from "../verify/baseline.js";
-import { commandEnv, commandPath, type CommandResult, type CommandRunner } from "../verify/commands.js";
+import { commandEnv, commandPath, lintEnv, type CommandResult, type CommandRunner } from "../verify/commands.js";
 import { gitDiffProblems } from "../verify/diff-check.js";
 import { InfraError, isTransientNetworkText } from "../verify/network.js";
 import { buildPrBody } from "../verify/pr-body.js";
-import { lintProblems, newItems, normalizeLintProblems, parseCounts, parseFailingTests, tailOf } from "../verify/test-output.js";
+import { lintDidNotRun, lintNotRunReason, lintProblems, newItems, normalizeLintProblems, parseCounts, parseFailingTests, tailOf } from "../verify/test-output.js";
 import { PreflightError, type RetryResult } from "./fixer.js";
 
 export const VERIFIER_TOOL_NAME = "verifier_verify_groups";
@@ -80,6 +80,20 @@ export const REOPEN_RETRY_MS = 5000;
 
 /** Seconds between two looks at the SonarQube PR analysis; the last value repeats. */
 export const SONAR_POLL_SECONDS = [30, 60, 120, 180, 300];
+
+function lintOutcome(ok: boolean, notChecked: boolean): string {
+  if (notChecked) return "not_checked";
+  return ok ? "ok" : "failed";
+}
+
+/** The log detail of one lint run: not checked, ok with warnings, or exit code and new problems. */
+function lintDetail(command: string, result: CommandResult, state: { fresh: readonly string[]; passed: boolean; ok: boolean; notChecked: string | undefined }): string {
+  const { fresh } = state;
+  if (state.notChecked !== undefined) return `${command}: lint not checked: exit ${result.exitCode}, no problems identified, so nothing was linted: ${state.notChecked}`.slice(0, 700);
+  if (state.passed) return `${command}: lint ok: exit 0, ${fresh.length} new warning(s) (not blocking)${fresh.length === 0 ? "" : `: ${fresh.slice(0, 5).join(" | ")}`.slice(0, 700)}`;
+  const why = state.ok ? "" : `${result.timedOut ? " (timed out)" : ""}${fresh.length > 0 ? `; new: ${fresh.slice(0, 5).join(" | ")}` : ""}`.slice(0, 700);
+  return `${command}: exit ${result.exitCode}, ${fresh.length} new problem(s)${why}`;
+}
 
 const errorText = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
@@ -356,10 +370,15 @@ export class Verifier implements VerifierService {
     return path;
   }
 
-  private async exec(target: Target, cwd: string, command: string): Promise<CommandResult> {
+  private async exec(target: Target, cwd: string, command: string, extraEnv: Record<string, string> = {}): Promise<CommandResult> {
     const { config } = this.deps;
     mkdirSync(config.storeDir, { recursive: true });
-    return this.deps.commands({ command, cwd, timeoutMs: config.verifyTimeoutMs, env: commandEnv(config.storeDir, this.pathFor(target), this.deps.env ?? process.env) });
+    return this.deps.commands({ command, cwd, timeoutMs: config.verifyTimeoutMs, env: { ...commandEnv(config.storeDir, this.pathFor(target), this.deps.env ?? process.env), ...extraEnv } });
+  }
+
+  /** The target's lint, with only the target's own ESLint config in play (see `lintEnv`). */
+  private async execLint(target: Target, cwd: string): Promise<CommandResult> {
+    return this.exec(target, cwd, target.lint, lintEnv(cwd));
   }
 
   /** Installs with the shared store. A second failure is infrastructure: the caller skips the group. */
@@ -395,7 +414,7 @@ export class Verifier implements VerifierService {
         step: "baseline",
         outcome: entry.installOk ? "recorded" : "install_failed",
         durationMs: Math.round(performance.now() - started),
-        detail: entry.installOk ? `${tree.sha.slice(0, 12)}: ${entry.testFailures.length} failing test(s), test exit ${entry.testExit}, lint exit ${entry.lintExit}` : (entry.installError ?? "install failed"),
+        detail: entry.installOk ? `${tree.sha.slice(0, 12)}: ${entry.testFailures.length} failing test(s), test exit ${entry.testExit}, lint exit ${entry.lintExit}${entry.lintNotRun === undefined ? "" : ` (lint not checked: ${entry.lintNotRun})`}` : (entry.installError ?? "install failed"),
       });
     }
     if (!entry.installOk) throw new InfraError(`the default branch could not be installed, so there is no baseline: ${entry.installError ?? ""}`.trim(), "baseline_unavailable");
@@ -411,7 +430,8 @@ export class Verifier implements VerifierService {
       return { ...base, installOk: false, installError: error.message, testExit: -1, testTimedOut: false, testFailures: [], lintExit: -1, lintProblems: [] };
     }
     const tests = await this.exec(target, path, target.test);
-    const lint = await this.exec(target, path, target.lint);
+    const lint = await this.execLint(target, path);
+    const problems = lintProblems(lint.output, path);
     return {
       ...base,
       installOk: true,
@@ -419,7 +439,8 @@ export class Verifier implements VerifierService {
       testTimedOut: tests.timedOut,
       testFailures: parseFailingTests(tests.output),
       lintExit: lint.timedOut ? -1 : lint.exitCode,
-      lintProblems: lintProblems(lint.output, path),
+      lintProblems: problems,
+      ...(!lint.timedOut && lintDidNotRun(lint.exitCode, problems) ? { lintNotRun: lintNotRunReason(lint.output, lint.exitCode) } : {}),
     };
   }
 
@@ -459,22 +480,25 @@ export class Verifier implements VerifierService {
   }
 
   private async runLint(target: Target, ctx: LogContext, path: string, baseline: Baseline): Promise<CommandReport> {
-    const result = await this.exec(target, path, target.lint);
+    const result = await this.execLint(target, path);
     // Baselines recorded before the normalisation hold runtime warnings and the baseline checkout's absolute paths.
     const known = normalizeLintProblems(baseline.lintProblems, this.deps.worktrees.path(target, BASELINE_KEY));
     const fresh = newItems(known, lintProblems(result.output, path));
     const passed = result.exitCode === 0 && !result.timedOut;
     const unidentified = !passed && fresh.length === 0 && baseline.lintExit === 0;
-    const ok = passed || (!result.timedOut && fresh.length === 0 && baseline.lintExit !== 0);
+    // The default branch could not be linted (exit 2 or higher, no problem lines): a fix that adds no problem line cannot be told apart from it.
+    const baselineBlind = baseline.lintExit >= 2 && baseline.lintProblems.length === 0;
+    const notChecked = !passed && !result.timedOut && baselineBlind && fresh.length === 0;
+    const ok = passed || notChecked || (!result.timedOut && fresh.length === 0 && baseline.lintExit !== 0);
     const report: CommandReport = { command: target.lint, exitCode: result.exitCode, durationMs: result.durationMs, timedOut: result.timedOut, newProblems: fresh, baselineFailures: 0, ok };
+    if (notChecked) report.notChecked = lintNotRunReason(result.output, result.exitCode);
     if (!ok) {
       report.failure = result.timedOut
         ? `The lint command \`${target.lint}\` timed out after ${this.minutes()} minutes with the fix.`
         : `The lint command \`${target.lint}\` failed (exit ${result.exitCode}) with the fix${unidentified ? "" : `; new problems:\n- ${fresh.slice(0, 20).join("\n- ")}`}\n\nLint output (end):\n${tailOf(result.output)}`;
     }
-    const why = ok ? "" : `${result.timedOut ? " (timed out)" : ""}${fresh.length > 0 ? `; new: ${fresh.slice(0, 5).join(" | ")}` : ""}`.slice(0, 700);
-    const detail = passed ? `${target.lint}: lint ok: exit 0, ${fresh.length} new warning(s) (not blocking)${fresh.length === 0 ? "" : `: ${fresh.slice(0, 5).join(" | ")}`.slice(0, 700)}` : `${target.lint}: exit ${result.exitCode}, ${fresh.length} new problem(s)${why}`;
-    this.log(target, ctx, { step: "lint", outcome: ok ? "ok" : "failed", durationMs: result.durationMs, detail });
+    const detail = lintDetail(target.lint, result, { fresh, passed, ok, notChecked: report.notChecked });
+    this.log(target, ctx, { step: "lint", outcome: lintOutcome(ok, notChecked), durationMs: result.durationMs, detail });
     if (passed && fresh.length > 0) {
       this.log(target, ctx, { step: "lint_warnings", outcome: "not_blocking", detail: `${fresh.length} new lint warning(s) (not blocking): ${fresh.slice(0, 10).join(" | ")}`.slice(0, 1500) });
     }

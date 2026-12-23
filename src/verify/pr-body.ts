@@ -25,6 +25,7 @@ export function pullRequestLink(baseUrl: string, projectKey: string, pr: number)
 
 function commandLine(label: string, report: CommandReport | undefined): string {
   if (report === undefined) return `- ${label}: not run`;
+  if (report.notChecked !== undefined) return `- ${label}: \`${report.command}\` **not checked**: it could not lint (exit ${report.exitCode}): ${report.notChecked}`;
   const verdict = report.timedOut ? "timed out" : report.exitCode === 0 ? "passed" : report.newProblems.length === 0 ? "failed only as the default branch does" : "failed";
   const counts = report.total === undefined && report.passed === undefined && report.failed === undefined ? "" : `, ${describeCounts(report)}`;
   const base = report.baselineFailures > 0 ? `, ${report.baselineFailures} failure(s) also present on the default branch` : "";

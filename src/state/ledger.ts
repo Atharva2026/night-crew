@@ -36,6 +36,8 @@ export type CommandReport = {
   ok: boolean;
   /** Why it is not ok: the new failures and the end of the output. */
   failure?: string;
+  /** Set when the command ran but checked nothing (lint that could not lint): why. `ok` stays true; the group is not failed for it. */
+  notChecked?: string;
 };
 
 /** The Sonar side of a verification: what the PR analysis said. */

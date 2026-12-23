@@ -176,6 +176,32 @@ export function lintProblems(output: string, root?: string): string[] {
   return problems;
 }
 
+/** The lint command did not lint anything: exit 2 or higher (a fatal error, an ignored file list, a broken config) and no problem line. */
+export function lintDidNotRun(exitCode: number, problems: readonly string[]): boolean {
+  return exitCode >= 2 && problems.length === 0;
+}
+
+/** Why a lint run says nothing: the first line of its output that is not a runtime warning or an npm banner, else its exit code. */
+export function lintNotRunReason(output: string, exitCode: number, max = 200): string {
+  for (const raw of stripAnsi(output).split("\n")) {
+    const line = raw.trim();
+    if (line === "" || isNodeWarningLine(line) || line.startsWith(">") || line.startsWith("npm ")) continue;
+    return line.slice(0, max);
+  }
+  return `exit ${exitCode}`;
+}
+
+/** The log detail of a lint step before "not checked" existed: `<command>: exit 2, 0 new problem(s)`, logged as ok. Says whether it is one. */
+export function isHistoricNotChecked(step: string, outcome: string, detail: string | undefined): boolean {
+  if (step !== "lint" || outcome !== "ok" || detail === undefined) return false;
+  const marker = detail.indexOf(": exit ");
+  if (marker === -1) return false;
+  let end = marker + ": exit ".length;
+  const start = end;
+  while (end < detail.length && detail[end]! >= "0" && detail[end]! <= "9") end++;
+  return end > start && Number(detail.slice(start, end)) >= 2 && detail.startsWith(", 0 new problem(s)", end);
+}
+
 /** Items of `current` beyond what `baseline` already had (compared as multisets). */
 export function newItems(baseline: readonly string[], current: readonly string[]): string[] {
   const left = new Map<string, number>();
