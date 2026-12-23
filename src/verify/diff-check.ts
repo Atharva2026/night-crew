@@ -4,6 +4,7 @@ import type { Rules } from "../config/rules.js";
 import { GitError, type GitRunner } from "../git/runner.js";
 import type { GroupRecord } from "../state/ledger.js";
 import { isScriptFile, signatureChanges, SignatureScanError } from "./signatures.js";
+import { silencingProblems } from "./silencing.js";
 
 export type Identity = { name: string; email: string };
 
@@ -126,6 +127,7 @@ async function apiProblems(input: DiffCheckInput): Promise<string[]> {
       problems.push(`${entry.path} is ${before === undefined ? "new" : "deleted"}; only edits to existing files are allowed`);
       continue;
     }
+    problems.push(...silencingProblems(before, after, entry.path));
     try {
       const changes = signatureChanges(before, after);
       if (changes.length > 0) problems.push(`exported or declared signatures changed in ${entry.path}: ${changes.slice(0, 4).join(" | ")}`);
