@@ -12,7 +12,7 @@ import type { FetchLike } from "../sonar/client.js";
 import { StopSignal, type StopCheck } from "../state/guard.js";
 import { WORKER_FAILURE_PREFIX, type DiffStats, type FileGroupLedger, type FixerStep, type GroupRecord } from "../state/ledger.js";
 import type { Playbook } from "../playbook/playbook.js";
-import { classifyFailure, detectQuestion, failureSummary, parseResult, parseTirionUsage, quotaWaitMs, type TirionUsage } from "../worker/answer.js";
+import { classifyFailure, detectQuestion, failureSummary, parseResult, parseTirionUsage, quotaWaitMs, classifyOutcome, type TirionUsage } from "../worker/answer.js";
 import { ollamaReachable } from "../worker/ollama.js";
 import { answerPath, type WorkerList, type WorkerOutcome, type WorkerRunner, type WorkerSpec } from "../worker/profile.js";
 import type { WorkerStateStore } from "../worker/state.js";
@@ -438,9 +438,9 @@ export class Fixer implements FixerService {
         continue;
       }
       // No RESULT line (or a non-zero exit): an infrastructure failure, never a could_not_fix.
-      const evidence = this.failureEvidence(outcome);
-      if (classifyFailure(...evidence) === "transient") {
-        await this.onTransient(target, record, spec, failureSummary(evidence.join("\n")), evidence.join("\n"));
+      const verdict = classifyOutcome(outcome);
+      if (verdict.failure === "transient") {
+        await this.onTransient(target, record, spec, failureSummary(verdict.text), verdict.text);
         continue;
       }
       const failure = this.describeFailure(outcome, spec);
@@ -486,12 +486,6 @@ export class Fixer implements FixerService {
   /** True when the worker returned a real reply to a probe: a clean exit, a non-empty answer that is not an error message. */
   private answered(outcome: WorkerOutcome): boolean {
     return outcome.status === "succeeded" && outcome.answer.trim() !== "" && classifyFailure(outcome.stderr, outcome.answer.slice(0, 500)) === "permanent";
-  }
-
-  /** The text that decides transient or permanent. A clean exit's long answer is real work, not an error message. */
-  private failureEvidence(outcome: WorkerOutcome): string[] {
-    if (outcome.status === "succeeded") return [outcome.stderr, outcome.answer.length < 500 ? outcome.answer : ""];
-    return [outcome.stderr, outcome.stdout.slice(-2000), outcome.answer.slice(-2000)];
   }
 
   /** The worker answered (right or wrong), so the model is up: the failure streak and the backoff reset. */
@@ -659,10 +653,10 @@ export class Fixer implements FixerService {
       this.log(ctx, none, { ...base, outcome: "ok" });
       return { ok: true };
     }
-    const evidence = this.failureEvidence(outcome);
+    const verdict = classifyOutcome(outcome);
     const raw = this.rawError(outcome);
     this.log(ctx, none, { ...base, outcome: "preflight_failed", detail: raw });
-    return { ok: false, transient: classifyFailure(...evidence) === "transient", summary: failureSummary(evidence.join("\n")), raw, text: evidence.join("\n") };
+    return { ok: false, transient: verdict.failure === "transient", summary: failureSummary(verdict.text), raw, text: verdict.text };
   }
 }
 

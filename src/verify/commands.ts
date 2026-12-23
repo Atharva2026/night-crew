@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { fixedPath, resolveToolBinary } from "../config/binaries.js";
 
@@ -95,4 +96,16 @@ export function commandEnv(storeDir: string, path: string, source: NodeJS.Proces
     COREPACK_ENABLE_DOWNLOAD_PROMPT: "0",
     YARN_CACHE_FOLDER: join(storeDir, "yarn"),
   };
+}
+
+const FLAT_CONFIG_NAMES = ["eslint.config.js", "eslint.config.mjs", "eslint.config.cjs", "eslint.config.ts", "eslint.config.mts", "eslint.config.cts"];
+
+/**
+ * Extra environment for a target's lint command. ESLint looks for a config in the parent folders too, and a target's
+ * worktree sits inside night-crew's own checkout, whose flat config ignores `worktrees/`. A target without an
+ * `eslint.config.*` of its own is therefore linted with flat config turned off, so only its own eslintrc counts.
+ * A target with its own flat config is left alone.
+ */
+export function lintEnv(cwd: string): Record<string, string> {
+  return FLAT_CONFIG_NAMES.some((name) => existsSync(join(cwd, name))) ? {} : { ESLINT_USE_FLAT_CONFIG: "false" };
 }

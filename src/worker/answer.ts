@@ -90,7 +90,7 @@ export function parseTirionUsage(stderr: string): TirionUsage {
 export type FailureClass = "transient" | "permanent";
 
 /** Text a subscription or provider prints when the model is briefly unavailable. */
-const TRANSIENT_PATTERNS: readonly RegExp[] = [
+const PROVIDER_PATTERNS: readonly RegExp[] = [
   /plan is unavailable/i,
   /quota exhausted/i,
   /provider stream failed/i,
@@ -100,8 +100,12 @@ const TRANSIENT_PATTERNS: readonly RegExp[] = [
   /limit (?:reached|exceeded)/i,
   /(?:5-hour|weekly|daily) limit/i,
   /too many requests/i,
-  /\b429\b/,
   /overloaded/i,
+];
+
+/** Network and gateway failures. A command the worker ran can print these too, so they count only in the worker's own error output. */
+const NETWORK_PATTERNS: readonly RegExp[] = [
+  /\b429\b/,
   /service unavailable|temporarily unavailable|bad gateway|gateway time-?out/i,
   /\bHTTP[ /]?(?:502|503|504|529)\b/i,
   /\b(?:ECONNRESET|ETIMEDOUT|ECONNREFUSED|ENOTFOUND|EAI_AGAIN)\b/,
@@ -109,10 +113,31 @@ const TRANSIENT_PATTERNS: readonly RegExp[] = [
   /stream (?:ended|closed) unexpectedly/i,
 ];
 
+const TRANSIENT_PATTERNS: readonly RegExp[] = [...PROVIDER_PATTERNS, ...NETWORK_PATTERNS];
+
 /** Transient (retry later, never counted against the group) or permanent, from what the worker printed. */
 export function classifyFailure(...texts: string[]): FailureClass {
   const text = texts.join("\n");
   return TRANSIENT_PATTERNS.some((pattern) => pattern.test(text)) ? "transient" : "permanent";
+}
+
+/** The longest answer that can still be a bare error message from the provider rather than the worker's own report. */
+const ERROR_ANSWER_MAX = 200;
+
+/**
+ * Whether a failed or answer-less run was a lost model, decided by the worker's own error output (stderr, which
+ * also carries the process result when no process ran), not by its prose. An answer or stdout may quote a failing
+ * command, for example `npx mocha` ending in `ENOTFOUND registry.npmjs.org`, and that says nothing about the model.
+ * The one exception is a clean exit whose whole answer is a short provider error such as "Claude Code stopped
+ * before it answered"; network error codes never count from an answer. `text` is what explains the verdict, for logs.
+ */
+export function classifyOutcome(outcome: { stderr: string; answer: string }): { failure: FailureClass; text: string } {
+  if (classifyFailure(outcome.stderr) === "transient") return { failure: "transient", text: outcome.stderr };
+  const answer = outcome.answer.trim();
+  if (answer !== "" && answer.length <= ERROR_ANSWER_MAX && PROVIDER_PATTERNS.some((pattern) => pattern.test(answer))) {
+    return { failure: "transient", text: `${outcome.stderr}\n${answer}` };
+  }
+  return { failure: "permanent", text: outcome.stderr };
 }
 
 /** Extra wait after a quota's announced reset, and the longest wait a reset may cause. */

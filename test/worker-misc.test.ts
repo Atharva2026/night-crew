@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { QUOTA_GRACE_MS, QUOTA_MAX_WAIT_MS, classifyFailure, failureSummary, parseResult, parseTirionUsage, quotaWaitMs } from "../src/worker/answer.js";
+import { QUOTA_GRACE_MS, QUOTA_MAX_WAIT_MS, classifyFailure, classifyOutcome, failureSummary, parseResult, parseTirionUsage, quotaWaitMs } from "../src/worker/answer.js";
 import { ollamaReachable } from "../src/worker/ollama.js";
 import { WorkerStateStore } from "../src/worker/state.js";
 import { GUIDELINE_MAX_CHARS, buildTask, readGuidelines } from "../src/worker/task.js";
@@ -241,5 +241,31 @@ describe("readGuidelines and buildTask", () => {
     const task = buildTask({ ...base, group, guidelines: [] });
     expect(task).toContain("The repository has no AGENTS.md or CONTRIBUTING.md.");
     expect(task).toContain("Rule: typescript:S7773\n");
+  });
+});
+
+describe("classifyOutcome", () => {
+  const mocha = "`npx mocha test/unit-tests/expression/transform` exits 1 with `ENOTFOUND registry.npmjs.org`; the sandbox cannot reach the registry.";
+
+  it("ignores network errors an answer quotes from a command it ran", () => {
+    expect(classifyOutcome({ stderr: "", answer: mocha }).failure).toBe("permanent");
+    expect(classifyOutcome({ stderr: "tirion: completed in 3s", answer: "connection reset by peer while fetching" }).failure).toBe("permanent");
+    expect(classifyOutcome({ stderr: "", answer: `${"The code rate limit handler was changed. ".repeat(20)}` }).failure).toBe("permanent");
+  });
+
+  it.each([
+    "provider stream failed",
+    "quota exhausted; resets in 2h 25m (2026-12-21 12:50)",
+    "read ECONNRESET",
+    "Error: connection reset by the provider",
+    "getaddrinfo ENOTFOUND api.anthropic.com",
+  ])("recognises %j in stderr, whatever the answer says", (text) => {
+    expect(classifyOutcome({ stderr: text, answer: "RESULT: fixed — done" })).toEqual({ failure: "transient", text });
+  });
+
+  it("recognises a clean exit whose whole answer is a provider error, but not a network code there", () => {
+    expect(classifyOutcome({ stderr: "", answer: "Claude Code stopped before it answered" }).failure).toBe("transient");
+    expect(classifyOutcome({ stderr: "", answer: "read ECONNRESET" }).failure).toBe("permanent");
+    expect(classifyOutcome({ stderr: "", answer: "" })).toEqual({ failure: "permanent", text: "" });
   });
 });

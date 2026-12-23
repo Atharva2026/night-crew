@@ -3,6 +3,7 @@ import { tool, type JsonValue } from "@future-agi/omega-core";
 import type { Rules } from "../config/rules.js";
 import type { Playbook } from "../playbook/playbook.js";
 import type { FileGroupLedger } from "../state/ledger.js";
+import { isScriptFile } from "../verify/signatures.js";
 import type { ScoutIssue } from "./scout.js";
 
 export type IssueGroup = {
@@ -18,6 +19,9 @@ export type IssueGroup = {
 
 /** Rejection reason of an issue under `denyPathPrefixes` (`.github/`, `scripts/`): only a human may change those. */
 export const PATH_OFF_LIMITS = "path is off limits";
+
+/** Rejection reason of an issue in a file the diff check cannot verify (it only reads the signatures of TypeScript and JavaScript). */
+export const SIGNATURES_UNVERIFIABLE = "signatures cannot be verified: not a TypeScript or JavaScript file";
 
 /** `file` is set on the rejections of single issues that were turned down by the rules; `needsYou` marks the ones a human must handle. */
 export type Rejection = { issueKeys: string[]; reason: string; file?: string; needsYou?: boolean };
@@ -49,6 +53,8 @@ export function rejectionReason(issue: ScoutIssue, rules: Rules): string | undef
   if (!rules.allowlist.includes(issue.rule)) return "rule not on the allowlist";
   if (rules.denyPathPrefixes.some((p) => issue.file.startsWith(p))) return PATH_OFF_LIMITS;
   if (rules.denyFileNames.includes(basename(issue.file))) return "lockfile or other off-limits file";
+  // The diff check rejects any change to a file it cannot read signatures of, so such a group could never pass. Same test, `isScriptFile`.
+  if (!isScriptFile(issue.file)) return SIGNATURES_UNVERIFIABLE;
   return undefined;
 }
 
