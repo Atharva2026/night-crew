@@ -14,7 +14,6 @@ import { resumePoint, resumeStep, resumedLine } from "../src/demo/steps.js";
 import { createGitRunner } from "../src/git/runner.js";
 import type { GroupRecord } from "../src/state/ledger.js";
 import type { WorkerRunner } from "../src/worker/profile.js";
-import { ROOT } from "./helpers.js";
 
 const git = createGitRunner();
 const tmp = () => mkdtempSync(join(tmpdir(), "nc-demo-"));
