@@ -1,6 +1,8 @@
 import { join } from "node:path";
 import { loadConfig, readEnvFile, type Config, type EnvMap } from "./config/env.js";
 import { activeNightDate } from "./state/night.js";
+import { parseLogFormats, type LogFormat } from "./log/formats.js";
+import { runLogs } from "./log/logs-cli.js";
 import { loadRules } from "./config/rules.js";
 import { loadTargets } from "./config/targets.js";
 import { RunLogger } from "./log/run-logger.js";
@@ -32,9 +34,10 @@ export type CliOptions = {
 };
 
 const USAGE =
-  "usage: night-crew shift [--date YYYY-MM-DD] [--only-target owner/name] [--max-hours N] [--dry-run] [--no-verify] [--retry-gave-up]\n" +
-  "       night-crew fix-one --target owner/name [--limit N] [--dry-run] [--no-verify] [--retry-gave-up]\n" +
-  "       night-crew report [--date YYYY-MM-DD] [--no-discord]\n" +
+  "usage: night-crew shift [--date YYYY-MM-DD] [--only-target owner/name] [--max-hours N] [--dry-run] [--no-verify] [--retry-gave-up] [--log-format text,jsonl,json,csv,parquet]\n" +
+  "       night-crew fix-one --target owner/name [--limit N] [--dry-run] [--no-verify] [--retry-gave-up] [--log-format ...]\n" +
+  "       night-crew report [--date YYYY-MM-DD] [--no-discord] [--log-format text,jsonl,json,csv,parquet]\n" +
+  "       night-crew logs --date YYYY-MM-DD --format text,jsonl,json,csv,parquet [--out dir]\n" +
   "       night-crew demo [--live] [--pause-ms N]\n" +
   "       night-crew demo-reset";
 
@@ -52,6 +55,11 @@ export type CliArgs = {
   noDiscord?: boolean;
   /** `--max-hours N`: the wall-clock budget of the night, overriding MAX_WALL_CLOCK_HOURS. */
   maxHours?: number;
+  /** `--log-format text,jsonl,...`: the formats of the final log files, overriding LOG_FORMAT. */
+  logFormats?: LogFormat[];
+  /** `logs`: `--format` (the formats to convert to) and `--out` (where the files go). */
+  format?: LogFormat[];
+  out?: string;
 };
 
 function positiveHours(value: string): number {
@@ -59,6 +67,8 @@ function positiveHours(value: string): number {
   if (!Number.isFinite(hours) || hours <= 0) throw new Error(`--max-hours must be a positive number (got ${value})`);
   return hours;
 }
+
+const VALUE_FLAGS = new Set(["--date", "--target", "--only-target", "--limit", "--max-hours", "--log-format", "--format", "--out"]);
 
 export function parseArgs(argv: string[]): CliArgs {
   const [command, ...rest] = argv;
@@ -70,6 +80,9 @@ export function parseArgs(argv: string[]): CliArgs {
   let noVerify = false;
   let noDiscord = false;
   let maxHours: number | undefined;
+  let logFormats: LogFormat[] | undefined;
+  let format: LogFormat[] | undefined;
+  let out: string | undefined;
   for (let i = 0; i < rest.length; i++) {
     const flag = rest[i];
     const value = rest[i + 1];
@@ -81,8 +94,11 @@ export function parseArgs(argv: string[]): CliArgs {
       noVerify = true;
     } else if (flag === "--no-discord") {
       noDiscord = true;
-    } else if ((flag === "--date" || flag === "--target" || flag === "--only-target" || flag === "--limit" || flag === "--max-hours") && value !== undefined && !value.startsWith("--")) {
+    } else if (VALUE_FLAGS.has(flag ?? "") && value !== undefined && !value.startsWith("--")) {
       if (flag === "--date") date = value;
+      else if (flag === "--log-format") logFormats = parseLogFormats(value, "--log-format");
+      else if (flag === "--format") format = parseLogFormats(value, "--format");
+      else if (flag === "--out") out = value;
       else if (flag === "--target" || flag === "--only-target") target = value;
       else if (flag === "--max-hours") maxHours = positiveHours(value);
       else {
@@ -95,7 +111,7 @@ export function parseArgs(argv: string[]): CliArgs {
     }
   }
   if (date !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error(`--date must be YYYY-MM-DD (got ${date})`);
-  return { command, date, target, dryRun, ...(limit === undefined ? {} : { limit }), ...(retryGaveUp ? { retryGaveUp } : {}), ...(noVerify ? { noVerify } : {}), ...(noDiscord ? { noDiscord } : {}), ...(maxHours === undefined ? {} : { maxHours }) };
+  return { command, date, target, dryRun, ...(limit === undefined ? {} : { limit }), ...(retryGaveUp ? { retryGaveUp } : {}), ...(noVerify ? { noVerify } : {}), ...(noDiscord ? { noDiscord } : {}), ...(maxHours === undefined ? {} : { maxHours }), ...(logFormats === undefined ? {} : { logFormats }), ...(format === undefined ? {} : { format }), ...(out === undefined ? {} : { out }) };
 }
 
 /**
@@ -120,6 +136,8 @@ export async function runCli(argv: string[], options: CliOptions = {}): Promise<
   try {
     const args = parseArgs(argv);
     if (args.command === "report") return await runReport(args, options, io, cwd);
+    if (args.command === "logs") return runLogsCommand(args, options, io, cwd);
+    if (args.format !== undefined || args.out !== undefined) throw new Error("--format and --out only apply to logs");
     const fixOne = args.command === "fix-one";
     if (args.command !== "shift" && !fixOne) {
       io.err(USAGE);
@@ -130,7 +148,8 @@ export async function runCli(argv: string[], options: CliOptions = {}): Promise<
     if (fixOne && args.maxHours !== undefined) throw new Error("--max-hours only applies to shift");
     const env = options.env ?? { ...readEnvFile(join(cwd, ".env")), ...process.env };
     const loaded = loadConfig(env, cwd);
-    const config = args.maxHours === undefined ? loaded : { ...loaded, maxWallClockMs: Math.round(args.maxHours * 3_600_000) };
+    const withHours = args.maxHours === undefined ? loaded : { ...loaded, maxWallClockMs: Math.round(args.maxHours * 3_600_000) };
+    const config = args.logFormats === undefined ? withHours : { ...withHours, logFormats: args.logFormats };
     ensureOmegaHome(env, cwd);
     const { targets, organization } = loadTargets(config.targetsFile);
     const selected = args.target === undefined ? targets : targets.filter((t) => t.repo === args.target);
@@ -197,11 +216,21 @@ function resolveNightDate(date: string | undefined, resume: boolean, config: Con
   return resumable ?? now().toISOString().slice(0, 10);
 }
 
+/** `night-crew logs`: converts a past night's log into other formats without changing it. */
+function runLogsCommand(args: CliArgs, options: CliOptions, io: CliIo, cwd: string): number {
+  if (args.target !== undefined || args.limit !== undefined || args.dryRun || args.maxHours !== undefined || args.logFormats !== undefined || args.noDiscord === true || args.noVerify === true || args.retryGaveUp === true) {
+    throw new Error("logs only takes --date, --format and --out");
+  }
+  const env = options.env ?? { ...readEnvFile(join(cwd, ".env")), ...process.env };
+  return runLogs(args, loadConfig(env, cwd), cwd, io);
+}
+
 /** `night-crew report`: rebuilds the night's report files from the log and the ledger, and posts the Discord message. */
 async function runReport(args: CliArgs, options: CliOptions, io: CliIo, cwd: string): Promise<number> {
-  if (args.target !== undefined || args.limit !== undefined || args.dryRun || args.maxHours !== undefined) throw new Error("report only takes --date and --no-discord");
+  if (args.target !== undefined || args.limit !== undefined || args.dryRun || args.maxHours !== undefined || args.format !== undefined || args.out !== undefined) throw new Error("report only takes --date, --no-discord and --log-format");
   const env = options.env ?? { ...readEnvFile(join(cwd, ".env")), ...process.env };
-  const config = loadConfig(env, cwd);
+  const loaded = loadConfig(env, cwd);
+  const config = args.logFormats === undefined ? loaded : { ...loaded, logFormats: args.logFormats };
   const now = options.now ?? (() => new Date());
   // Without --date the report is of the night still running (it may have begun the day before), else of today.
   const date = resolveNightDate(args.date, true, config, options);
@@ -215,6 +244,8 @@ async function runReport(args: CliArgs, options: CliOptions, io: CliIo, cwd: str
     logger,
     secrets: [config.sonarToken],
     discord: args.noDiscord !== true,
+    logFormats: config.logFormats,
+    timeZone: config.reportTimeZone,
     running: shiftIsRunning(config.stateDir, date, options.kill),
     ...(options.fetch ? { fetch: options.fetch } : {}),
   });

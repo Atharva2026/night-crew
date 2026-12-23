@@ -244,7 +244,8 @@ describe("the report leads with what went wrong", () => {
     expect(html).toContain("<svg");
     expect(html).toContain(`<a href="${PR_A}">`);
     for (const external of ["<link", " src=", "@import", "url(", "<iframe", "http://"]) expect(html).not.toContain(external);
-    expect(html.match(/<script/g)).toHaveLength(1);
+    expect(html.match(/<script>/g)).toHaveLength(1);
+    expect(html.match(/<script/g)).toHaveLength(2); // the constant script and the JSON data block of the downloads
     expect(html.match(/https?:\/\/[^"<\s)]*/g)?.every((u) => u.startsWith("https://github.com/") || u.startsWith("https://"))).toBe(true);
   });
 

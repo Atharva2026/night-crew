@@ -1,7 +1,10 @@
+import { basename } from "node:path";
+import type { ExportFile } from "../log/export.js";
 import type { LogRecord } from "../log/run-logger.js";
 import type { GroupRecord } from "../state/ledger.js";
 import { isHistoricNotChecked } from "../verify/test-output.js";
 import { SHIFT_AGENT } from "./load.js";
+import { UTC_ZONE, type ReportZone } from "./zone.js";
 
 export type StopKind = "circuit_breaker" | "budget" | "wall_clock" | "signal" | "disk_low";
 
@@ -54,6 +57,9 @@ export type WaitSpan = { from: string; to: string; kind: "model" | "network" | "
 
 export type FallbackPeriod = { from: string; to?: string; model: string; reason: string; open: boolean };
 
+/** One log file of the export, as the report lists it. */
+export type ExportedFile = { format: string; file: string; state: "written" | "working" | "error"; records: number; error?: string };
+
 /** A titled list of lines, in the order the report prints them. */
 export type Section = { title: string; items: string[] };
 
@@ -79,6 +85,10 @@ export type ReportData = {
   fallbacks: FallbackPeriod[];
   waits: WaitSpan[];
   timeline: TimelineEvent[];
+  /** The zone the report shows times in. The log files and exports stay UTC. */
+  zone: ReportZone;
+  /** The log files the export wrote (or failed to write) at the end of the night. Empty when no formats were exported. */
+  exports: ExportedFile[];
   /** Every record of the night in order (the reporter's own lines excluded): the "Actual logs" section and the graph read these. */
   log: LogRecord[];
 };
@@ -117,8 +127,6 @@ export function formatDuration(ms: number): string {
   if (m > 0) return `${m}m ${String(s).padStart(2, "0")}s`;
   return `${s}s`;
 }
-
-const clock = (iso: string): string => iso.slice(11, 16);
 
 function groupOf(groups: Map<string, Group>, r: LogRecord): Group {
   const id = groupId(r.issueKeys);
@@ -306,6 +314,9 @@ function waitSpans(records: readonly LogRecord[]): WaitSpan[] {
 }
 
 function wrongSections(args: {
+  /** Formats a time in the report's zone, with the date when it is not on the night's first day. */
+  clock: (iso: string) => string;
+  exportFailures: string[];
   stops: ReportData["stops"];
   crashList: readonly Crash[];
   rejections: Rejection[];
@@ -322,6 +333,7 @@ function wrongSections(args: {
   waits: { usage: string[]; fallbacks: FallbackPeriod[]; modelMs: number; networkMs: number; sonarMs: number; networkWaits: number };
   unreadable: number;
 }): Section[] {
+  const { clock } = args;
   const out: Section[] = [];
   const push = (title: string, items: string[]) => {
     if (items.length > 0) out.push({ title, items });
@@ -364,6 +376,7 @@ function wrongSections(args: {
       : []),
   ];
   push("Waiting on models, networks and analyses", waitItems);
+  push("Log export failed (the working log runs/<date>.jsonl is intact)", args.exportFailures);
   push("The log itself", args.unreadable === 0 ? [] : [`${args.unreadable} log line(s) could not be read and are not counted (a torn line after a kill, or a corrupt file)`]);
   return out;
 }
@@ -372,8 +385,12 @@ function wrongSections(args: {
  * Everything the report says, computed from the night's log records and the ledger. Nothing is estimated: a
  * number the log does not hold is left out ("n/a"), never guessed.
  */
-export function computeReport(input: { date: string; records: readonly LogRecord[]; ledger: readonly GroupRecord[]; unreadable?: number; running?: boolean }): ReportData {
+export function computeReport(input: { date: string; records: readonly LogRecord[]; ledger: readonly GroupRecord[]; unreadable?: number; running?: boolean; zone?: ReportZone; exports?: readonly ExportFile[] }): ReportData {
   const records = input.records.filter((r) => r.agent !== "reporter");
+  const zone = input.zone ?? UTC_ZONE;
+  const firstDay = records[0] === undefined ? "" : zone.day(records[0].time);
+  const clock = (iso: string): string => zone.short(iso, firstDay);
+  const exportList = input.exports ?? [];
   const groups = new Map<string, Group>();
   for (const r of records) if (GROUP_AGENTS.has(r.agent) && r.issueKeys.length > 0) applyToGroup(groupOf(groups, r), r);
   const list = [...groups.values()];
@@ -466,7 +483,9 @@ export function computeReport(input: { date: string; records: readonly LogRecord
     records: records.length,
     unreadable: input.unreadable ?? 0,
     stops,
-    wrong: wrongSections({ stops, pauses: records.filter(isBreakerPause).map((r) => `${clock(r.time)} ${short(r.detail, 900)}`), crashList, rejections, skipped, needsYou, gaveUp, errors, unfinished, lintWarnings, lintNotChecked: [...lintUnchecked.values()].map((e) => `${e.target}: lint was not checked for ${e.keys.size} issue(s): ${e.reason}`), waits: { usage, fallbacks, modelMs, networkMs, sonarMs, networkWaits }, unreadable: input.unreadable ?? 0 }),
+    zone,
+    exports: exportList.map((e) => ({ format: e.format, file: basename(e.path), state: e.state, records: e.records, ...(e.error === undefined ? {} : { error: e.error }) })),
+    wrong: wrongSections({ clock, exportFailures: exportList.filter((e) => e.state === "error").map((e) => `${e.format}: ${basename(e.path)} was not written: ${short(e.error, 400)}`), stops, pauses: records.filter(isBreakerPause).map((r) => `${clock(r.time)} ${short(r.detail, 900)}`), crashList, rejections, skipped, needsYou, gaveUp, errors, unfinished, lintWarnings, lintNotChecked: [...lintUnchecked.values()].map((e) => `${e.target}: lint was not checked for ${e.keys.size} issue(s): ${e.reason}`), waits: { usage, fallbacks, modelMs, networkMs, sonarMs, networkWaits }, unreadable: input.unreadable ?? 0 }),
     counts,
     sonar: sonarRows(records, list),
     prs,
