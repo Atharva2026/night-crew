@@ -31,11 +31,11 @@
     "hyparquet-writer": "0.18.12"
   },
   "devDependencies": {
-    "@dsnp/parquetjs": "1.9.4",
     "@eslint/js": "10.0.1",
     "@types/node": "26.6.12",
     "@vitest/coverage-v8": "5.1.2",
     "eslint": "10.17.0",
+    "hyparquet": "1.35.3",
     "tsx": "4.23.16",
     "typescript": "6.0.3",
     "typescript-eslint": "8.76.0",

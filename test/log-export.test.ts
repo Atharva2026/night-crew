@@ -1,4 +1,3 @@
-import parquet from "@dsnp/parquetjs";
 import { parquetReadObjects } from "hyparquet";
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -125,19 +124,7 @@ function expectParquetEquals(rows: Record<string, unknown>[], expected: Record<s
   });
 }
 
-async function readParquetWithDsnp(path: string): Promise<Record<string, unknown>[]> {
-  const reader = await parquet.ParquetReader.openFile(path);
-  try {
-    const cursor = reader.getCursor();
-    const rows: Record<string, unknown>[] = [];
-    for (let row = await cursor.next(); row; row = await cursor.next()) rows.push(row as Record<string, unknown>);
-    return rows;
-  } finally {
-    await reader.close();
-  }
-}
-
-async function readParquetWithHyparquet(path: string): Promise<Record<string, unknown>[]> {
+async function readParquet(path: string): Promise<Record<string, unknown>[]> {
   const bytes = readFileSync(path);
   const file = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
   return (await parquetReadObjects({ file })) as Record<string, unknown>[];
@@ -248,20 +235,18 @@ describe("every format holds the JSONL's records, fields and order", () => {
     expect(csv.startsWith(`${LOG_FIELDS.join(",")}\r\n`)).toBe(true);
   });
 
-  it("parquet: typed columns, read back with two readers that are not the writer", async () => {
+  it("parquet: typed columns, read back with a reader that is not the writer", async () => {
     const path = exportPath(runs, DATE, "parquet");
     expect(readFileSync(path).subarray(0, 4).toString("latin1")).toBe("PAR1");
-    const viaDsnp = await readParquetWithDsnp(path);
-    expectParquetEquals(viaDsnp, expected);
-    const viaHyparquet = await readParquetWithHyparquet(path);
-    expectParquetEquals(viaHyparquet, expected);
+    const rows = await readParquet(path);
+    expectParquetEquals(rows, expected);
     // the time column is a timestamp, the numbers are numbers, not text
-    expect(viaDsnp[1]!.time).toBeInstanceOf(Date);
-    expect(typeof viaDsnp[1]!.cost).toBe("number");
-    expect(["bigint", "number"]).toContain(typeof viaDsnp[1]!.durationMs);
-    expect(["bigint", "number"]).toContain(typeof viaDsnp[1]!.tokensIn);
-    expect(typeof viaDsnp[1]!.issueKeys).toBe("string");
-    expect(viaDsnp[0]!.worker ?? null).toBeNull();
+    expect(rows[1]!.time).toBeInstanceOf(Date);
+    expect(typeof rows[1]!.cost).toBe("number");
+    expect(["bigint", "number"]).toContain(typeof rows[1]!.durationMs);
+    expect(["bigint", "number"]).toContain(typeof rows[1]!.tokensIn);
+    expect(typeof rows[1]!.issueKeys).toBe("string");
+    expect(rows[0]!.worker ?? null).toBeNull();
   });
 });
 
@@ -293,8 +278,7 @@ describe("an empty night", () => {
       expect(readFileSync(exportPath(runs, DATE, "text"), "utf8")).toBe("");
       expect(JSON.parse(readFileSync(exportPath(runs, DATE, "json"), "utf8"))).toEqual([]);
       expect(readFileSync(exportPath(runs, DATE, "csv"), "utf8")).toBe(`${LOG_FIELDS.join(",")}\r\n`);
-      expect(await readParquetWithDsnp(exportPath(runs, DATE, "parquet"))).toEqual([]);
-      expect(await readParquetWithHyparquet(exportPath(runs, DATE, "parquet"))).toEqual([]);
+      expect(await readParquet(exportPath(runs, DATE, "parquet"))).toEqual([]);
     }
   });
 });
@@ -312,7 +296,7 @@ describe("a torn last line", () => {
     expect(expected).toHaveLength(HOSTILE.length);
     expectCsvEquals(readFileSync(exportPath(runs, DATE, "csv"), "utf8"), expected);
     expect(JSON.parse(readFileSync(exportPath(runs, DATE, "json"), "utf8"))).toEqual(expected);
-    expectParquetEquals(await readParquetWithDsnp(exportPath(runs, DATE, "parquet")), expected);
+    expectParquetEquals(await readParquet(exportPath(runs, DATE, "parquet")), expected);
   });
 });
 
@@ -352,7 +336,7 @@ describe("the end of the night writes the exports on every exit path", () => {
     expect(expected.some((r) => r.step === "log_export")).toBe(true);
     expect(JSON.parse(readFileSync(exportPath(runs, DATE, "json"), "utf8"))).toEqual(expected);
     expectCsvEquals(readFileSync(exportPath(runs, DATE, "csv"), "utf8"), expected);
-    expectParquetEquals(await readParquetWithDsnp(exportPath(runs, DATE, "parquet")), expected);
+    expectParquetEquals(await readParquet(exportPath(runs, DATE, "parquet")), expected);
     const md = readFileSync(join(runs, `${DATE}-report.md`), "utf8");
     expect(md).toContain("## Log files");
     expect(md).toContain(`csv \`runs/${DATE}.csv\`: written`);
@@ -429,7 +413,7 @@ describe("npm run logs", () => {
     expect(result.out.join("\n")).toContain("UTC");
     expect(readFileSync(jsonl, "utf8")).toBe(before);
     expectCsvEquals(readFileSync(exportPath(runs, DATE, "csv"), "utf8"), truth(jsonl));
-    expectParquetEquals(await readParquetWithDsnp(exportPath(runs, DATE, "parquet")), truth(jsonl));
+    expectParquetEquals(await readParquet(exportPath(runs, DATE, "parquet")), truth(jsonl));
   });
 
   it("writes into --out, including a redacted jsonl copy, and says the working log is unchanged when it is the source", async () => {

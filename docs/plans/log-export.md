@@ -28,4 +28,4 @@ Problem: teams feed the night's log into different systems (plain text, JSON, Pa
 
 ## Tests
 
-`test/log-export.test.ts` (round trip of every format against the JSONL, Parquet read back with `@dsnp/parquetjs` and `hyparquet`, hostile text, empty night, torn last line, several formats, export failure, CLI), `test/report-zone.test.ts` (midnight crossing, half-hour zone, DST change, invalid zone), HTML download script tests in the same files.
+`test/log-export.test.ts` (round trip of every format against the JSONL, Parquet read back with `hyparquet`, hostile text, empty night, torn last line, several formats, export failure, CLI), `test/report-zone.test.ts` (midnight crossing, half-hour zone, DST change, invalid zone), HTML download script tests in the same files.
