@@ -40,6 +40,16 @@ function isSnapshot(value: unknown): value is NightSnapshot {
   return typeof v.date === "string" && typeof v.counts === "object" && v.counts !== null && typeof v.cost === "number" && typeof v.playbook === "object" && v.playbook !== null && Array.isArray(v.playbook.rules) && Array.isArray(v.playbook.files);
 }
 
+/** The snapshot saved for exactly `date`, or undefined when there is none or it is torn or unreadable. */
+export function loadSnapshot(runsDir: string, date: string): NightSnapshot | undefined {
+  try {
+    const value: unknown = JSON.parse(readFileSync(snapshotPath(runsDir, date), "utf8"));
+    return isSnapshot(value) ? value : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /** The newest snapshot of a night before `date`, or undefined (first night, or none readable). */
 export function loadPrevious(runsDir: string, date: string): NightSnapshot | undefined {
   if (!existsSync(runsDir)) return undefined;
@@ -48,12 +58,8 @@ export function loadPrevious(runsDir: string, date: string): NightSnapshot | und
     .filter((d): d is string => d !== undefined && d < date)
     .sort((a, b) => b.localeCompare(a));
   for (const d of dates) {
-    try {
-      const value: unknown = JSON.parse(readFileSync(snapshotPath(runsDir, d), "utf8"));
-      if (isSnapshot(value)) return value;
-    } catch {
-      // a torn or unreadable snapshot: try the night before
-    }
+    const snapshot = loadSnapshot(runsDir, d); // a torn or unreadable snapshot: try the night before
+    if (snapshot !== undefined) return snapshot;
   }
   return undefined;
 }
