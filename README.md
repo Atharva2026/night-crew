@@ -4,20 +4,25 @@
 
 Nothing is ever merged automatically, and nothing touches the original projects: every PR stays on a fork until a person approves it.
 
-## One real night
+## Three real runs
 
-Run #2 worked alone from 20:07 to 03:44 IST on 22 and 23 December 2026, on forks of three open source projects.
+All on forks of open source projects, more than 23 hours and 229 pull requests in total. A PR counts only when the project's tests and the SonarQube gate passed.
 
-| | mathjs | tabulator | openlayers | Total |
-| --- | --- | --- | --- | --- |
-| PRs with tests and the SonarQube gate passed | 33 | 30 | 39 | **102** |
-| Gave up, with the reason in the report | 1 | 4 | 0 | **5** |
+| | Run #1 | Run #2 | Run #3 |
+| --- | --- | --- | --- |
+| When (2026, IST) | 22 Dec, 06:22 to 15:22 | 22 to 23 Dec, 20:07 to 03:44 | 23 Dec, 08:52 to 15:52 |
+| Projects | fabric.js, transform | mathjs, tabulator, openlayers | openlayers, cytoscape.js, formulajs |
+| Length | 9 h | 7 h 36 min | 7 h |
+| Starts | several, we fixed bugs on the way | **1** | **1** |
+| PRs that passed | 42 | **102** | **85** |
+| Bad fixes found in our own review | not reviewed as a whole | 11 of 102 | **1 of 85** |
+| Read it yourself | [notes](docs/runs/2026-12-22-run1-notes.md), [report](runs/2026-12-22-report.md) | [notes](docs/runs/2026-12-23-run2-notes.md), [report](runs/2026-12-23-report.md), [log](runs/2026-12-23.log) | [notes](docs/runs/2026-12-23-run3-notes.md), [report](runs/2026-12-24-report.md), [log](runs/2026-12-24.log) |
 
-- **7 h 36 min on a single start.** It waited out a network drop, a SonarQube timeout and a model usage limit by itself, then stopped cleanly when the disk ran low.
-- **Read it yourself:** the [morning report](runs/2026-12-23-report.md) (download the [HTML version](runs/2026-12-23-report.html) for the timeline and searchable log), the [raw log](runs/2026-12-23.log) and the [notes](docs/runs/2026-12-23-run2-notes.md).
-- **What we do not claim:** a green gate is not a good fix. A [review of all 102 diffs](docs/runs/2026-12-23-pr-review.md) found 91 that look right and 11 that should not be merged as they are. In mathjs, lint did not really run during the night; it was checked afterwards, and that is written down too.
+- **It looks after itself.** In Run #2 it waited out a network drop, a SonarQube timeout and a model usage limit, then stopped cleanly when the disk ran low. Run #1 holds the real pull-the-plug test: `kill -9` in the middle of a job, then a restart that continued with the same PR.
+- **It learns.** A green gate is not a good fix: our [review of Run #2](docs/runs/2026-12-23-pr-review.md) found 11 PRs that passed everything and still should not be merged. That review became a new check and a shorter rule list. In Run #3 the check sent fixes back 29 times, and the [next review](docs/runs/2026-12-23-run3-review.md) found 1 bad fix instead of 11. The hole it slipped through is closed too.
+- **What we do not claim:** no maintainer has reviewed these PRs. In mathjs, lint did not really run during the night and was checked afterwards. Run #3 finished its work after 5 h 30 min and spent the rest waiting for new issues. It carries the label 2026-12-24 because Run #2 already had 2026-12-23.
 
-[Run #1](docs/runs/2026-12-22-run1-notes.md) (fabric.js and transform, 42 PRs) holds the real pull-the-plug test: `kill -9` in the middle of a job, then a restart that continued with the same PR.
+The HTML reports ([Run #2](runs/2026-12-23-report.html), [Run #3](runs/2026-12-24-report.html), download to open) also show how the agents worked together and let you save the log as Text, JSON, JSONL, CSV or Parquet.
 
 ## Try it in one minute
 
