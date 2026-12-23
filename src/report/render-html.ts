@@ -1,9 +1,10 @@
+import { buildAgentGraph } from "./agent-graph.js";
 import { comparisonSummary, type Comparison } from "./compare.js";
 import { fixSummary, formatDuration, type ReportData } from "./compute.js";
 import { escapeHtml } from "./escape.js";
 import { buildGraph } from "./graph.js";
-import { PAGE_SCRIPT, contentSecurityPolicy, renderLog } from "./render-log.js";
-import { renderGraph } from "./render-graph.js";
+import { PAGE_SCRIPT, contentSecurityPolicy, renderDownloads, renderLog } from "./render-log.js";
+import { renderAgentGraph, renderGraph } from "./render-graph.js";
 import { INTERIM_NOTE, countRows, money, num, type DiscordStatus } from "./render-md.js";
 
 export { escapeHtml };
@@ -35,13 +36,18 @@ ul{margin:4px 0;padding-left:20px}li{overflow-wrap:anywhere}.tw{overflow-x:auto}
 .gn{display:block;flex:1;min-width:0;padding:3px 6px;color:inherit;text-decoration:none;border-radius:4px;overflow-wrap:anywhere}.gn:hover{background:var(--hover)}.gn:focus-visible,a:focus-visible,summary:focus-visible,input:focus-visible,select:focus-visible,button:focus-visible{outline:2px solid var(--focus);outline-offset:1px}
 .gt{font-variant-numeric:tabular-nums;color:var(--muted)}.gm{color:var(--muted);margin-left:6px;font-size:12px}
 .gp{min-height:40px}.gap-label{align-self:center;color:var(--muted);font-style:italic;padding-left:6px}
+.agbox{max-height:560px;overflow:auto;border:1px solid var(--border);border-radius:6px;background:var(--card);padding:0 8px 8px}.agbox:focus-visible{outline:2px solid var(--focus)}
+.ag .c{width:56px}.ag .c::before{left:27px;border-left-color:var(--a)}.ag .b-left::after{width:28px}.ag .b-right::after{left:28px}.ag .n{left:21px}
+.ag .c:nth-child(1){--a:var(--line)}.ag .c:nth-child(2){--a:var(--blue)}.ag .c:nth-child(3){--a:var(--purple)}.ag .c:nth-child(4){--a:var(--orange)}.ag .c:nth-child(5){--a:var(--green)}
+.aghead{display:flex;position:sticky;top:0;z-index:1;background:var(--card);border-bottom:1px solid var(--border);padding:6px 0}.aghead .c{text-align:center;font-weight:600;font-size:12px}.aghead .c span{border-bottom:3px solid var(--a)}
+.an{text-transform:capitalize}
 summary{cursor:pointer;font-weight:600;padding:4px 0}
 .filters{display:flex;flex-wrap:wrap;gap:6px 12px;margin:8px 0}.filters label{display:flex;align-items:center;gap:4px}.filters input[type=search]{width:12em;max-width:100%}
 .rec{border-bottom:1px solid var(--border);padding:4px 6px}.rec:target{outline:2px solid var(--focus)}.rec.hl{background:var(--hl)}
 .rh{display:flex;flex-wrap:wrap;gap:2px 10px}.rt,.rm,.rc,.rx{color:var(--muted);font-variant-numeric:tabular-nums}.rx{font-size:12px}
 .dt{color:var(--muted)}.tm{white-space:nowrap}
 	.rd{margin:2px 0 0;white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace}
-@media (max-width:480px){main{padding:10px}.card{padding:8px 10px}.filters input[type=search]{width:100%}}
+@media (max-width:480px){.ag .c{width:34px}.ag .c::before{left:16px}.ag .b-left::after{width:17px}.ag .b-right::after{left:17px}.ag .n{left:10px}.aghead .c{font-size:9px}main{padding:10px}.card{padding:8px 10px}.filters input[type=search]{width:100%}}
 `;
 
 const list = (items: string[]): string => `<ul>${items.map((i) => `<li>${escapeHtml(i)}</li>`).join("")}</ul>`;
@@ -99,12 +105,14 @@ function exportList(data: ReportData): string[] {
  */
 export function renderHtml(data: ReportData, discord: DiscordStatus, comparison?: Comparison, parquetExported = false): string {
   const graph = buildGraph(data.log, { interim: data.interim });
+  const agents = buildAgentGraph(data.log);
+  const agentsHtml = renderAgentGraph(agents, data.zone);
   const h: string[] = [];
   h.push(
     `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${contentSecurityPolicy()}"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Night shift report ${escapeHtml(data.date)}</title><style>${CSS}</style></head><body><main>`,
   );
   h.push(`<h1>Night shift report ${escapeHtml(data.date)}</h1>`, `<p class="muted">${intro(data)}</p>`, `<p class="muted"><strong>${escapeHtml(zoneLine(data))}</strong></p>`);
-  h.push('<nav aria-label="Jump to"><a href="#wrong">What went wrong</a> <a href="#prs">PRs</a> <a href="#timeline">Timeline</a> <a href="#logs">Actual logs</a></nav>');
+  h.push(`<nav aria-label="Jump to"><a href="#wrong">What went wrong</a> <a href="#prs">PRs</a> ${agentsHtml === "" ? "" : '<a href="#agents">Agents</a> '}<a href="#timeline">Timeline</a> <a href="#logs">Actual logs</a> <a href="#download">Download the log</a></nav>`);
   if (data.interim) h.push(`<p class="muted"><strong>${escapeHtml(INTERIM_NOTE)}</strong></p>`);
   h.push('<h2 id="wrong">What went wrong</h2>');
   if (data.wrong.length === 0) h.push('<div class="card fine">Nothing: the night had no early stop, crash, rejection, skip, give-up or wait.</div>');
@@ -122,8 +130,9 @@ export function renderHtml(data: ReportData, discord: DiscordStatus, comparison?
   h.push(table(["Worker", "Model", "Runs", "Fixes", "Tokens in", "Tokens out", "Cost (notional)"], data.usage.map((u) => [u.worker, u.model, String(u.runs), String(u.fixes), String(u.tokensIn), String(u.tokensOut), money(u.cost)]), [2, 3, 4, 5, 6]));
   h.push(`<p class="muted">Total: ${data.totals.tokensIn} tokens in, ${data.totals.tokensOut} tokens out, ${money(data.totals.cost)}.</p>`);
   if (comparison !== undefined) h.push(...comparisonBlock(comparison));
+  if (agentsHtml !== "") h.push(agentsHtml);
   h.push('<h2 id="timeline">Timeline</h2>', renderGraph(graph, data.zone));
-  h.push(renderLog(data.log, graph, data.date, data.zone, parquetExported));
+  h.push(renderLog(data.log, graph, data.date, data.zone, agents), renderDownloads(data.log, data.date, parquetExported));
   h.push(...exportList(data));
   h.push(`<h2>Notifications</h2><p>Discord: ${escapeHtml(discord.state)}${discord.detail === "" ? "" : ` (${escapeHtml(discord.detail)})`}.</p>`);
   h.push(`<script>${PAGE_SCRIPT}</script></main></body></html>`);

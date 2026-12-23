@@ -277,7 +277,9 @@ All formats hold the same records and fields in the same order (`time, agent, ta
 
 `npm run logs -- --date YYYY-MM-DD --format parquet[,csv...] [--out dir]` converts any past night (default output: the runs directory) and never changes its log.
 
-The HTML report's "Actual logs" has a format chooser with a Download button: Text, JSON, JSONL and CSV are made in the browser from the page's own records ("all" or "filtered" by the current filters); Parquet links to `runs/<date>.parquet` when the export made it, else the page shows the command above. No external assets, same Content-Security-Policy, works from `file://`.
+The HTML report shows "How the agents worked together": a git-style graph with one lane per agent (Scout, Triage, Fixer, Verifier) and one row per turn. A line across is a hand-over, a line back to the Fixer is a fix the Verifier did not accept, and a click on a row highlights its log records. It is left out when fewer than two agents worked.
+
+The report's "Download the log" section has a format chooser with a Download button: Text, JSON, JSONL and CSV are made in the browser from the page's own records ("all" or "filtered" by the current filters); Parquet links to `runs/<date>.parquet` when the export made it, else the page shows the command above. No external assets, same Content-Security-Policy, works from `file://`.
 
 `REPORT_TIME_ZONE` makes the HTML and Markdown reports show every time in one named zone, said at the top and beside the timeline ("Times are IST (UTC+5:30)", with the clock change named when a daylight-saving change falls in the night). The date shows when it changes at midnight and the HTML gives the UTC time on hover. An invalid name fails at start. The log files and exports stay in UTC.
 

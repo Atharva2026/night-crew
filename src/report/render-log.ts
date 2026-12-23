@@ -1,3 +1,4 @@
+import type { AgentGraph } from "./agent-graph.js";
 import { createHash } from "node:crypto";
 import type { LogRecord } from "../log/run-logger.js";
 import { formatDuration } from "./compute.js";
@@ -51,7 +52,7 @@ shown.textContent="showing "+n+" of "+rows.length+" records";
 }
 function reset(){q.value="";sel.agent.value="";sel.target.value="";sel.outcome.value="";prob.checked=false;apply();}
 function highlight(id){
-rows.forEach(function(li){li.classList.toggle("hl",li.getAttribute("data-node")===id);});
+rows.forEach(function(li){li.classList.toggle("hl",li.getAttribute("data-node")===id||li.getAttribute("data-turn")===id);});
 var first=log.querySelector(".hl");
 if(first&&first.hidden){reset();}
 }
@@ -89,7 +90,7 @@ function fromHash(){
 var m=/^#r(\\d+)$/.exec(location.hash);
 if(!m){return;}
 var li=document.getElementById("r"+m[1]);
-if(li){if(box){box.open=true;}highlight(li.getAttribute("data-node")||"");}
+if(li){if(box){box.open=true;}if(!li.classList.contains("hl")){highlight(li.getAttribute("data-node")||"");}li.scrollIntoView();}
 }
 window.addEventListener("hashchange",fromHash);
 fromHash();
@@ -113,10 +114,11 @@ function extras(r: LogRecord): string {
 }
 
 /** One record as a list item with a stable id (`r<position in the night>`) and the data attributes the filters read. */
-export function recordHtml(r: LogRecord, index: number, node: string | undefined, zone: ReportZone, date: string): string {
+export function recordHtml(r: LogRecord, index: number, node: string | undefined, zone: ReportZone, date: string, turn?: string): string {
   const attrs = [`id="r${index + 1}"`, `data-agent="${escapeHtml(r.agent)}"`, `data-target="${escapeHtml(r.target)}"`, `data-outcome="${escapeHtml(r.outcome)}"`];
   if (recordIsProblem(r)) attrs.push("data-problem");
   if (node !== undefined) attrs.push(`data-node="${node}"`);
+  if (turn !== undefined) attrs.push(`data-turn="${turn}"`);
   const cost = r.cost > 0 ? ` <span class="rc">${money(r.cost)}</span>` : "";
   const duration = durationText(r.durationMs);
   const detail = r.detail === undefined || r.detail === "" ? "" : `<pre class="rd">${escapeHtml(r.detail)}</pre>`;
@@ -134,8 +136,9 @@ function options(label: string, values: readonly string[]): string {
 const distinct = (values: readonly string[]): string[] => [...new Set(values)].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
 
 /** The "Actual logs" section: every record, in order, in a details element that starts closed. */
-export function renderLog(records: readonly LogRecord[], graph: GraphModel, date: string, zone: ReportZone, parquetExported = false): string {
+export function renderLog(records: readonly LogRecord[], graph: GraphModel, date: string, zone: ReportZone, agents: AgentGraph): string {
   const owner = graphNodeOfRecord(graph);
+  const turns = new Map(agents.turns.flatMap((t) => t.records.map((index): [number, string] => [index, t.id])));
   const dateOf = dateOnChange(zone);
   const n = records.length;
   const form =
@@ -149,8 +152,7 @@ export function renderLog(records: readonly LogRecord[], graph: GraphModel, date
     `<details id="logbox"><summary>${n} log record${n === 1 ? "" : "s"}, in order (click to open)</summary>` +
     `<p class="muted">Every record of the night${records[0] === undefined ? "" : `, from ${escapeHtml(zone.stamp(records[0].time))}`}. ${escapeHtml(zone.note(records[0]?.time, records.at(-1)?.time))}; hover a time for UTC. The log files and exports stay in UTC. The raw file: <a href="${escapeHtml(date)}.jsonl">${escapeHtml(date)}.jsonl</a> (next to this report).</p>` +
     `${form}<p id="shown" class="muted" aria-live="polite">showing ${n} of ${n} records</p>` +
-    `${downloadBox(records, date, parquetExported)}` +
-    `<ol class="log" id="log">${records.map((r, i) => recordHtml(r, i, owner.get(i), zone, dateOf(r.time))).join("")}</ol></details>`
+    `<ol class="log" id="log">${records.map((r, i) => recordHtml(r, i, owner.get(i), zone, dateOf(r.time), turns.get(i))).join("")}</ol></details>`
   );
 }
 
@@ -165,17 +167,19 @@ function dataBlock(records: readonly LogRecord[]): string {
  * them or the ones the filters leave); Parquet is a file the export wrote, so the page links it when it exists and
  * otherwise shows the command that makes it.
  */
-function downloadBox(records: readonly LogRecord[], date: string, parquetExported: boolean): string {
+export function renderDownloads(records: readonly LogRecord[], date: string, parquetExported: boolean): string {
   const safe = escapeHtml(date);
   const command = `npm run logs -- --date ${safe} --format parquet`;
   const parquet = parquetExported
     ? `Parquet: <a id="xpl" href="${safe}.parquet" download>${safe}.parquet</a> (typed columns, UTC timestamps; written by the night's export, next to this report).`
     : `Parquet is not in the browser and ${safe}.parquet does not exist yet. Make it with <code>${command}</code>.`;
   return (
-    `<h3>Download the log</h3>` +
+    `<h2 id="download">Download the log</h2>` +
+    `<p class="muted">Every format holds the same records and fields, so you can load the night into your own tools.</p>` +
     `<form id="xf" class="filters" data-date="${safe}" hidden><label>Format <select id="xfmt"><option value="text">Text</option><option value="json">JSON</option><option value="jsonl">JSONL</option><option value="csv">CSV</option><option value="parquet">Parquet</option></select></label> ` +
-    `<label>Records <select id="xsel"><option value="all">all (${records.length})</option><option value="filtered">filtered (what is shown below)</option></select></label> ` +
+    `<label>Records <select id="xsel"><option value="all">all (${records.length})</option><option value="filtered">filtered (what the log above shows)</option></select></label> ` +
     `<button type="button" id="xdl">Download</button></form>` +
-    `<p class="muted" id="xpq">${parquet} Text, JSON, JSONL and CSV are made in your browser from this page's own records, times in UTC.</p>${dataBlock(records)}`
+    `<p class="muted" id="xpq">${parquet} Text, JSON, JSONL and CSV are made in your browser from this page's own records, times in UTC.</p>` +
+    `<ul><li><b>CSV</b>: Excel, Google Sheets, or a database import.</li><li><b>JSONL</b>: log systems that read one record per line, or jq.</li><li><b>JSON</b>: scripts and web tools; one array.</li><li><b>Parquet</b>: DuckDB, pandas, Spark and data warehouses.</li><li><b>Text</b>: reading, or grep.</li></ul>${dataBlock(records)}`
   );
 }

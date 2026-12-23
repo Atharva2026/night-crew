@@ -41,7 +41,7 @@ describe("the HTML report: graph and actual logs", () => {
   it("gives each row the data attributes the filters read", () => {
     const failed = page.match(/<li class="rec" id="r\d+" data-agent="verifier" data-target="Atharva2026\/fabric\.js" data-outcome="failed" data-problem[^>]*>/);
     expect(failed).not.toBeNull();
-    expect(page).toMatch(/<li class="rec" id="r\d+" data-agent="fixer" data-target="Atharva2026\/fabric\.js" data-outcome="ok" data-node="n\d+">/);
+    expect(page).toMatch(/<li class="rec" id="r\d+" data-agent="fixer" data-target="Atharva2026\/fabric\.js" data-outcome="ok" data-node="n\d+"(?: data-turn="a\d+")?>/);
     expect(page).toContain('<option value="guard">guard</option>');
     expect(page).toContain('<option value="waiting_for_model">waiting_for_model</option>');
     const problems = night.records.filter((r) => r.outcome === "failed").length;

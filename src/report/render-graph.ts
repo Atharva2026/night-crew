@@ -1,4 +1,5 @@
 import { dateOnChange, escapeHtml, timeHtml } from "./escape.js";
+import { hasHandovers, layoutAgentGraph, type AgentGraph, type AgentTurn } from "./agent-graph.js";
 import { layoutGraph, type Cell, type GraphModel, type GraphNode, type GraphRow } from "./graph.js";
 import type { NodeKind } from "./milestones.js";
 import type { ReportZone } from "./zone.js";
@@ -44,7 +45,7 @@ function shapeSvg(kind: NodeKind): string {
   return `<svg class="n k-${kind}${meta.hollow ? " o" : ""}" viewBox="0 0 14 14" width="14" height="14" aria-hidden="true" focusable="false">${PATHS[meta.shape]}</svg>`;
 }
 
-function cellHtml(cell: Cell, node: GraphNode | undefined): string {
+function cellHtml(cell: Cell, node: { kind: NodeKind } | undefined): string {
   const classes = ["c"];
   if (cell.line !== "none") classes.push(`l-${cell.line}`, `s-${cell.style}`);
   if (cell.bar !== "none") classes.push(`b-${cell.bar}`);
@@ -81,6 +82,31 @@ function legend(model: GraphModel): string {
   const items = used.map((k) => `<li>${shapeSvg(k)} ${escapeHtml(kindName(k))}</li>`);
   items.push('<li><span class="key dashed"></span> shift not running</li>', '<li><span class="key dotted"></span> idle (polling)</li>');
   return `<ul class="legend" aria-label="Legend">${items.join("")}</ul>`;
+}
+
+function turnRow(turn: AgentTurn, cells: readonly Cell[], zone: ReportZone, dateOf: (iso: string) => string): string {
+  const gutter = cells.map((c) => cellHtml(c, turn)).join("");
+  const target = turn.target === "-" || turn.agent === "shift" ? "" : `<span class="gm">${escapeHtml(turn.target)}</span>`;
+  return (
+    `<li class="gr"><span class="gut ag" aria-hidden="true">${gutter}</span>` +
+    `<a class="gn" href="#r${turn.first + 1}" data-node="${turn.id}" aria-label="${escapeHtml(`${zone.clock(turn.from, true)} ${turn.agent}: ${turn.label}`)}. Jump to its first log record."><span class="gt">${timeHtml(zone, turn.from, dateOf(turn.from))}</span> ` +
+    `<b class="an">${escapeHtml(turn.agent)}</b> <span class="gl">${escapeHtml(turn.label)}</span>${target}</a></li>`
+  );
+}
+
+/** The agents' graph: one lane per agent, one row per turn, and a line across for every hand-over. Empty without two agents. */
+export function renderAgentGraph(graph: AgentGraph, zone: ReportZone): string {
+  if (!hasHandovers(graph)) return "";
+  const cells = layoutAgentGraph(graph);
+  const dateOf = dateOnChange(zone);
+  const kinds = [...new Set(graph.turns.map((t) => t.kind))];
+  return (
+    `<h2 id="agents">How the agents worked together</h2>` +
+    `<p class="muted">Like a git graph, with one lane per agent. Each row is one agent's turn, and a line across is work handed to the next agent; a line back to the Fixer is a fix the Verifier did not accept. Click a row to see its log records.</p>` +
+    `<ul class="legend" aria-label="Legend">${kinds.map((k) => `<li>${shapeSvg(k)} ${escapeHtml(kindName(k))}</li>`).join("")}</ul>` +
+    `<div class="agbox" tabindex="0" role="region" aria-label="Agents' graph"><div class="aghead ag" aria-hidden="true">${graph.lanes.map((l) => `<span class="c"><span>${escapeHtml(l)}</span></span>`).join("")}</div>` +
+    `<ol class="graph" aria-label="Turns of the agents">${graph.turns.map((t, i) => turnRow(t, cells[i]!, zone, dateOf)).join("")}</ol></div>`
+  );
 }
 
 /** The timeline graph: a legend and one list item per node and per dashed or dotted edge. Every label is escaped. */
