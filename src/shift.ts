@@ -169,6 +169,8 @@ export async function reportNight(options: Pick<ShiftOptions, "config" | "logger
       baseUrl: config.reportBaseUrl,
       logger,
       secrets: [config.sonarToken],
+      logFormats: config.logFormats,
+      timeZone: config.reportTimeZone,
       ...(options.fetch ? { fetch: options.fetch } : {}),
     });
   } catch (error) {

@@ -1,4 +1,5 @@
 import { comparisonSummary, type Comparison } from "./compare.js";
+import { dateOnChange } from "./escape.js";
 import { fixSummary, formatDuration, type Counts, type ReportData } from "./compute.js";
 
 export const ratio = (r: { ok: number; total: number }): string => `${r.ok}/${r.total}`;
@@ -41,7 +42,9 @@ export function renderMarkdown(data: ReportData, discord: DiscordStatus, compari
   out.push(
     data.firstTime === undefined
       ? "The log has no records for this night."
-      : `From ${data.firstTime} to ${data.lastTime} (${formatDuration(data.durationMs)}), from ${data.records} log records. Everything below is computed from \`runs/${data.date}.jsonl\` and the ledger; nothing is estimated.`,
+      : `From ${data.zone.stamp(data.firstTime)} to ${data.zone.stamp(data.lastTime ?? data.firstTime)} (${formatDuration(data.durationMs)}), from ${data.records} log records. Everything below is computed from \`runs/${data.date}.jsonl\` and the ledger; nothing is estimated.`,
+    "",
+    `**${data.zone.note(data.firstTime, data.lastTime)}.** The log files (\`runs/${data.date}.jsonl\` and the exports) stay in UTC.`,
     "",
     "## What went wrong",
     "",
@@ -89,10 +92,15 @@ export function renderMarkdown(data: ReportData, discord: DiscordStatus, compari
       out.push(...table(["Measure", "Tonight", "Last night"], [...comparison.rows, ...comparison.rules.map((r) => ({ ...r, label: `Playbook ${r.label}` })), { label: "Playbook fragile files", tonight: String(comparison.fragile.tonight), last: String(comparison.fragile.last) }].map((r) => [r.label, r.tonight, r.last])), "");
     }
   }
-  out.push("## Timeline", "", "The HTML report next to this file has the timeline as a graph of connected nodes and the full log of every record (\"Actual logs\"); this list is the short form.", "");
+  out.push("## Timeline", "", "The HTML report next to this file has the timeline as a graph of connected nodes and the full log of every record (\"Actual logs\"); this list is the short form.", `${data.zone.note(data.firstTime, data.lastTime)}; the date shows when it changes at midnight.`, "");
   const shown = data.timeline.slice(0, 200);
-  out.push(...shown.map((e) => `- ${e.time.slice(11, 19)} ${e.label}`));
+  const dateOf = dateOnChange(data.zone);
+  out.push(...shown.map((e) => `- ${dateOf(e.time) === "" ? data.zone.clock(e.time, true) : data.zone.stamp(e.time)} ${e.label}`));
   if (data.timeline.length > shown.length) out.push(`- … and ${data.timeline.length - shown.length} more event(s) in the log`);
+  if (data.exports.length > 0) {
+    out.push("", "## Log files", "");
+    out.push(...data.exports.map((e) => `- ${e.format} \`runs/${e.file}\`: ${e.state === "error" ? `failed: ${e.error ?? "unknown error"}` : e.state === "working" ? `the working log, kept as it is (${e.records} records)` : `written (${e.records} records)`}`));
+  }
   out.push("", "## Notifications", "", `Discord: ${discord.state}${discord.detail === "" ? "" : ` (${discord.detail})`}.`, "");
   return out.join("\n");
 }

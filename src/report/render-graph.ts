@@ -1,6 +1,7 @@
-import { clockTime, escapeHtml } from "./escape.js";
+import { dateOnChange, escapeHtml, timeHtml } from "./escape.js";
 import { layoutGraph, type Cell, type GraphModel, type GraphNode, type GraphRow } from "./graph.js";
 import type { NodeKind } from "./milestones.js";
+import type { ReportZone } from "./zone.js";
 
 type Shape = "circle" | "square" | "diamond" | "up" | "down" | "right" | "hexagon" | "cross" | "bar";
 
@@ -50,17 +51,22 @@ function cellHtml(cell: Cell, node: GraphNode | undefined): string {
   return `<span class="${classes.join(" ")}">${cell.node && node !== undefined ? shapeSvg(node.kind) : ""}</span>`;
 }
 
-const range = (node: GraphNode): string => (node.count === 1 || node.from === node.to ? clockTime(node.from) : `${clockTime(node.from)}–${clockTime(node.to)}`);
+/** The node's time, or its first and last time, in the zone (the last one carries its date when it is on another day). */
+function range(node: GraphNode, zone: ReportZone): string {
+  const from = zone.clock(node.from, true);
+  if (node.count === 1 || node.from === node.to) return from;
+  return `${from}–${zone.day(node.to) === zone.day(node.from) ? zone.clock(node.to, true) : zone.stamp(node.to)}`;
+}
 
-function nodeRow(row: Extract<GraphRow, { type: "node" }>, lanes: readonly string[]): string {
+function nodeRow(row: Extract<GraphRow, { type: "node" }>, lanes: readonly string[], zone: ReportZone, dateOf: (iso: string) => string): string {
   const { node } = row;
   const gutter = row.cells.map((c) => cellHtml(c, node)).join("");
   const lane = node.lane === 0 ? "" : `<span class="gm">${escapeHtml(lanes[node.lane] ?? "")}</span>`;
-  const count = node.count > 1 ? ` <span class="gm">${node.count} records, ${range(node)}</span>` : "";
-  const text = `${range(node)} ${kindName(node.kind)}: ${node.label}`;
+  const count = node.count > 1 ? ` <span class="gm">${node.count} records, ${range(node, zone)}</span>` : "";
+  const text = `${range(node, zone)} ${kindName(node.kind)}: ${node.label}`;
   return (
     `<li class="gr"><span class="gut" aria-hidden="true">${gutter}</span>` +
-    `<a class="gn" href="#r${node.first + 1}" data-node="${node.id}" aria-label="${escapeHtml(text)}. Jump to its first log record."><span class="gt">${clockTime(node.from)}</span> ` +
+    `<a class="gn" href="#r${node.first + 1}" data-node="${node.id}" aria-label="${escapeHtml(text)}. Jump to its first log record."><span class="gt">${timeHtml(zone, node.from, dateOf(node.from))}</span> ` +
     `<span class="gl">${escapeHtml(node.label)}</span>${lane}${count}</a></li>`
   );
 }
@@ -78,14 +84,15 @@ function legend(model: GraphModel): string {
 }
 
 /** The timeline graph: a legend and one list item per node and per dashed or dotted edge. Every label is escaped. */
-export function renderGraph(model: GraphModel): string {
+export function renderGraph(model: GraphModel, zone: ReportZone): string {
   if (model.nodes.length === 0) return '<p class="muted">No records, so no graph.</p>';
   const rows = layoutGraph(model);
   const lanes = model.lanes.slice(1).map((name, i) => `<li>lane ${i + 1}: ${escapeHtml(name)}</li>`);
   const lanesHtml = lanes.length === 0 ? "" : `<ul class="lanes">${lanes.join("")}</ul>`;
-  const items = rows.map((row) => (row.type === "node" ? nodeRow(row, model.lanes) : gapRow(row)));
+  const dateOf = dateOnChange(zone);
+  const items = rows.map((row) => (row.type === "node" ? nodeRow(row, model.lanes, zone, dateOf) : gapRow(row)));
   return (
-    `<p class="muted">Time runs down. The left lane is the shift; each target branches off it when work on it starts and joins it again when it ends or the shift stops. ` +
+    `<p class="muted">${escapeHtml(zone.note(model.nodes[0]?.from, model.nodes.at(-1)?.to))}; hover a time for UTC. Time runs down. The left lane is the shift; each target branches off it when work on it starts and joins it again when it ends or the shift stops. ` +
     `Similar events in a row are one node with a count. Click a node, or press Enter on it, to jump to its first record in the log below.</p>` +
     `${legend(model)}${lanesHtml}<ol class="graph" aria-label="Timeline of the night">${items.join("")}</ol>`
   );

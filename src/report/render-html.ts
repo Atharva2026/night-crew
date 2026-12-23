@@ -39,7 +39,8 @@ summary{cursor:pointer;font-weight:600;padding:4px 0}
 .filters{display:flex;flex-wrap:wrap;gap:6px 12px;margin:8px 0}.filters label{display:flex;align-items:center;gap:4px}.filters input[type=search]{width:12em;max-width:100%}
 .rec{border-bottom:1px solid var(--border);padding:4px 6px}.rec:target{outline:2px solid var(--focus)}.rec.hl{background:var(--hl)}
 .rh{display:flex;flex-wrap:wrap;gap:2px 10px}.rt,.rm,.rc,.rx{color:var(--muted);font-variant-numeric:tabular-nums}.rx{font-size:12px}
-.rd{margin:2px 0 0;white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace}
+.dt{color:var(--muted)}.tm{white-space:nowrap}
+	.rd{margin:2px 0 0;white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace}
 @media (max-width:480px){main{padding:10px}.card{padding:8px 10px}.filters input[type=search]{width:100%}}
 `;
 
@@ -73,7 +74,22 @@ const INTRO_NONE = "The log has no records for this night.";
 
 function intro(data: ReportData): string {
   if (data.firstTime === undefined) return INTRO_NONE;
-  return `${escapeHtml(data.firstTime)} to ${escapeHtml(data.lastTime ?? "")} (${formatDuration(data.durationMs)}), from ${data.records} log records. Computed from the log and the ledger; nothing is estimated. All times in this report are UTC.`;
+  const { zone } = data;
+  return `${escapeHtml(zone.stamp(data.firstTime))} to ${escapeHtml(zone.stamp(data.lastTime ?? data.firstTime))} (${formatDuration(data.durationMs)}), from ${data.records} log records. Computed from the log and the ledger; nothing is estimated.`;
+}
+
+/** The zone, named once at the top: "Times are IST (UTC+5:30)". The logs and exports are UTC, and so is the hover. */
+export function zoneLine(data: ReportData): string {
+  return `${data.zone.note(data.firstTime, data.lastTime)}. Hover a time to see it in UTC. The log files (runs/${data.date}.jsonl and the exports) stay in UTC.`;
+}
+
+function exportList(data: ReportData): string[] {
+  if (data.exports.length === 0) return [];
+  const items = data.exports.map((e) => {
+    const what = e.state === "error" ? `failed: ${e.error ?? "unknown error"}` : e.state === "working" ? `the working log, kept as it is (${e.records} records)` : `written (${e.records} records)`;
+    return `${e.format} runs/${e.file}: ${what}`;
+  });
+  return ["<h2>Log files</h2>", list(items)];
 }
 
 /**
@@ -81,13 +97,13 @@ function intro(data: ReportData): string {
  * what went wrong, then the numbers, the timeline as a graph and the full log. The script only adds filtering and
  * highlighting: without it the graph and every log record are still plain HTML.
  */
-export function renderHtml(data: ReportData, discord: DiscordStatus, comparison?: Comparison): string {
+export function renderHtml(data: ReportData, discord: DiscordStatus, comparison?: Comparison, parquetExported = false): string {
   const graph = buildGraph(data.log, { interim: data.interim });
   const h: string[] = [];
   h.push(
     `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${contentSecurityPolicy()}"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Night shift report ${escapeHtml(data.date)}</title><style>${CSS}</style></head><body><main>`,
   );
-  h.push(`<h1>Night shift report ${escapeHtml(data.date)}</h1>`, `<p class="muted">${intro(data)}</p>`);
+  h.push(`<h1>Night shift report ${escapeHtml(data.date)}</h1>`, `<p class="muted">${intro(data)}</p>`, `<p class="muted"><strong>${escapeHtml(zoneLine(data))}</strong></p>`);
   h.push('<nav aria-label="Jump to"><a href="#wrong">What went wrong</a> <a href="#prs">PRs</a> <a href="#timeline">Timeline</a> <a href="#logs">Actual logs</a></nav>');
   if (data.interim) h.push(`<p class="muted"><strong>${escapeHtml(INTERIM_NOTE)}</strong></p>`);
   h.push('<h2 id="wrong">What went wrong</h2>');
@@ -106,8 +122,9 @@ export function renderHtml(data: ReportData, discord: DiscordStatus, comparison?
   h.push(table(["Worker", "Model", "Runs", "Fixes", "Tokens in", "Tokens out", "Cost (notional)"], data.usage.map((u) => [u.worker, u.model, String(u.runs), String(u.fixes), String(u.tokensIn), String(u.tokensOut), money(u.cost)]), [2, 3, 4, 5, 6]));
   h.push(`<p class="muted">Total: ${data.totals.tokensIn} tokens in, ${data.totals.tokensOut} tokens out, ${money(data.totals.cost)}.</p>`);
   if (comparison !== undefined) h.push(...comparisonBlock(comparison));
-  h.push('<h2 id="timeline">Timeline</h2>', renderGraph(graph));
-  h.push(renderLog(data.log, graph, data.date));
+  h.push('<h2 id="timeline">Timeline</h2>', renderGraph(graph, data.zone));
+  h.push(renderLog(data.log, graph, data.date, data.zone, parquetExported));
+  h.push(...exportList(data));
   h.push(`<h2>Notifications</h2><p>Discord: ${escapeHtml(discord.state)}${discord.detail === "" ? "" : ` (${escapeHtml(discord.detail)})`}.</p>`);
   h.push(`<script>${PAGE_SCRIPT}</script></main></body></html>`);
   return h.join("\n");

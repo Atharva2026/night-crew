@@ -1,6 +1,8 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { parseEnv } from "node:util";
+import { parseLogFormats, type LogFormat } from "../log/formats.js";
+import { resolveTimeZone } from "../report/zone.js";
 
 export type ProviderKind = "cli" | "anthropic" | "ollama";
 export type CliWorker = "tirion" | "claude-code";
@@ -74,6 +76,10 @@ export type Config = {
   pollMs: number;
   /** `shift` waits this long before another round when a round ended in failures. */
   shiftRetryMs: number;
+  /** The formats of the night's final log files (`LOG_FORMAT`). `runs/<date>.jsonl` is always kept as the working log. */
+  logFormats: LogFormat[];
+  /** The IANA zone the HTML and Markdown reports show times in (`REPORT_TIME_ZONE`). The logs and exports stay UTC. */
+  reportTimeZone: string;
 };
 
 export type EnvMap = Record<string, string | undefined>;
@@ -176,5 +182,7 @@ export function loadConfig(env: EnvMap, cwd: string = process.cwd()): Config {
     fallbackPreflightTimeoutMs: Math.round(positiveNumber("FALLBACK_PREFLIGHT_TIMEOUT_SECONDS", env.FALLBACK_PREFLIGHT_TIMEOUT_SECONDS, 600) * 1000),
     pollMs: Math.round(positiveNumber("SONAR_POLL_MINUTES", env.SONAR_POLL_MINUTES, 30) * 60_000),
     shiftRetryMs: Math.round(positiveNumber("SHIFT_RETRY_MINUTES", env.SHIFT_RETRY_MINUTES, 5) * 60_000),
+    logFormats: parseLogFormats(env.LOG_FORMAT, "LOG_FORMAT"),
+    reportTimeZone: resolveTimeZone(env.REPORT_TIME_ZONE),
   };
 }

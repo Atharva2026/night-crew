@@ -14,11 +14,12 @@ describe("the HTML report: graph and actual logs", () => {
   const data = computeReport({ date: DATE, ...night });
   const page = renderHtml(data, SKIPPED);
 
-  it("keeps What went wrong first, with jump links at the top and UTC stated once", () => {
+  it("keeps What went wrong first, with jump links at the top and the time zone named at the top, by the timeline and in the log", () => {
     expect(page.indexOf('<nav aria-label="Jump to">')).toBeLessThan(page.indexOf('<h2 id="wrong">'));
     for (const id of ["wrong", "prs", "timeline", "logs"]) expect(page).toContain(`<a href="#${id}">`);
     expect(page.indexOf('<h2 id="wrong">')).toBeLessThan(page.indexOf("<h2>Counts</h2>"));
-    expect(page.match(/All times in this report are UTC/g)).toHaveLength(1);
+    expect(page.indexOf("Times are UTC")).toBeLessThan(page.indexOf('<h2 id="wrong">'));
+    expect(page.match(/Times are UTC/g)).toHaveLength(3);
     expect(page.indexOf('id="timeline"')).toBeLessThan(page.indexOf('id="logs"'));
   });
 
@@ -60,8 +61,10 @@ describe("the HTML report: graph and actual logs", () => {
     expect(page).toMatch(/not running \d+m \d\ds/);
   });
 
-  it("is one self-contained file with a single constant script and a CSP that allows only it", () => {
-    expect(page.match(/<script/g)).toHaveLength(1);
+  it("is one self-contained file with a single constant script (plus one JSON data block) and a CSP that allows only it", () => {
+    expect(page.match(/<script>/g)).toHaveLength(1);
+    expect(page.match(/<script type="application\/json" id="logdata">/g)).toHaveLength(1);
+    expect(page.match(/<script/g)).toHaveLength(2);
     expect(page).toContain(`<script>${PAGE_SCRIPT}</script>`);
     expect(page).toContain(contentSecurityPolicy());
     expect(contentSecurityPolicy()).toMatch(/script-src 'sha256-[A-Za-z0-9+/=]+'/);
@@ -74,8 +77,9 @@ describe("the HTML report: graph and actual logs", () => {
     expect(PAGE_SCRIPT).not.toContain("${");
     const secret = "UNIQUE-DETAIL-MARKER-123";
     const withMarker = html([line(0, "shift", "shift_start", "start", [], { detail: secret }), line(1, "verifier", "tests", "failed", ["a"], { detail: secret })]);
-    const script = withMarker.slice(withMarker.indexOf("<script>"), withMarker.indexOf("</script>"));
+    const script = withMarker.slice(withMarker.indexOf("<script>"), withMarker.lastIndexOf("</script>"));
     expect(script).not.toContain(secret);
+    expect(PAGE_SCRIPT).not.toContain(secret);
   });
 });
 
@@ -92,8 +96,8 @@ describe("hostile log text", () => {
 
   it("escapes it everywhere: graph, log, filters and attributes", () => {
     expect(page).not.toContain("<img");
-    expect(page.match(/<script/g)).toHaveLength(1);
-    expect(page.match(/<\/script>/g)).toHaveLength(1);
+    expect(page.match(/<script/g)).toHaveLength(2);
+    expect(page.match(/<\/script>/g)).toHaveLength(2);
     expect(page).not.toContain("onerror=alert(1)>");
     expect(page).toContain("&lt;/script&gt;&lt;img src=x onerror=alert(1)&gt;");
     expect(page).toContain('data-agent="&lt;/script&gt;');
@@ -141,7 +145,8 @@ describe("size", () => {
     records.push(line(400, "shift", "shift_end", "ok"));
     const page = html(records);
     expect(page.match(/<li class="rec"/g)).toHaveLength(1200);
-    expect(page.length).toBeLessThan(700_000);
+    // Each record is on the page twice: as a row, and in the JSON the download buttons read.
+    expect(page.length).toBeLessThan(1_000_000);
     expect(page.match(/<a class="gn"/g)!.length).toBeLessThanOrEqual(60);
   });
 });
