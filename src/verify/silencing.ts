@@ -10,17 +10,19 @@ type Call = { fn: "isNaN" | "isFinite"; arg: string };
 /** `text` without string literals and `//` comments, so an operator inside them is not counted. */
 function codeOnly(text: string): string {
   let out = "";
-  for (let i = 0; i < text.length; i++) {
+  let i = 0;
+  while (i < text.length) {
     const c = text[i]!;
     if (c === "/" && text[i + 1] === "/") break;
     if (c === '"' || c === "'" || c === "`") {
       const close = text.indexOf(c, i + 1);
       if (close === -1) break;
       out += `${c}${c}`;
-      i = close;
-      continue;
+      i = close + 1;
+    } else {
+      out += c;
+      i++;
     }
-    out += c;
   }
   return out;
 }
@@ -29,12 +31,13 @@ function codeOnly(text: string): string {
 function looseOperators(line: string): number {
   const code = codeOnly(line);
   let count = 0;
-  for (let i = 0; i < code.length; i++) {
-    if (code.startsWith("===", i) || code.startsWith("!==", i)) i += 2;
+  let i = 0;
+  while (i < code.length) {
+    if (code.startsWith("===", i) || code.startsWith("!==", i)) i += 3;
     else if (code.startsWith("==", i) || code.startsWith("!=", i)) {
       count++;
-      i += 1;
-    }
+      i += 2;
+    } else i++;
   }
   return count;
 }
@@ -92,20 +95,47 @@ function wrappedInNumber(arg: string): boolean {
   return inner !== undefined && arg.length === "Number".length + inner.length + 2;
 }
 
-const NUMBER_EXPRESSION = /^(?:[-+]?(?:\d[\d_]*\.?\d*(?:e[-+]?\d+)?|\.\d+|Infinity)|\+[\w$.]+|Number\(.*\)|(?:Number\.)?parse(?:Int|Float)\(.*\)|Math\.\w+\(.*\))$/i;
+/** A number literal such as `-1.5`, `1_000`, `.5`, `2e10` or `Infinity`, with an optional sign. */
+function isNumberLiteral(text: string): boolean {
+  const body = text.startsWith("-") || text.startsWith("+") ? text.slice(1) : text;
+  if (body === "Infinity") return true;
+  return /^[\d.][\d_.e+-]*$/i.test(body) && !Number.isNaN(Number(body.replaceAll("_", "")));
+}
+
+/** True when `text` is one call to `name` whose parentheses enclose the rest of the text. */
+function isCallTo(text: string, name: string): boolean {
+  if (!text.startsWith(`${name}(`)) return false;
+  const inner = balanced(text, name.length);
+  return inner !== undefined && text.length === name.length + inner.length + 2;
+}
+
+const NUMBER_FUNCTIONS = ["Number", "Number.parseFloat", "Number.parseInt", "parseFloat", "parseInt"];
+
+/** Whether the (whitespace-free) expression is a number literal, a unary plus, a number-returning call or a `.getTime()` call. */
+function isNumberExpression(text: string): boolean {
+  if (isNumberLiteral(text)) return true;
+  if (text.startsWith("+")) return /^[\w$.]+$/.test(text.slice(1));
+  if (NUMBER_FUNCTIONS.some((name) => isCallTo(text, name))) return true;
+  if (text.startsWith("Math.")) return /^Math\.\w+$/.test(text.slice(0, text.indexOf("("))) && isCallTo(text, text.slice(0, text.indexOf("(")));
+  const getTime = ".getTime()";
+  return text.length > getTime.length && text.endsWith(getTime) && /^[^+\-*/%&|?:<>=!;]+$/.test(text.slice(0, -getTime.length));
+}
 
 const escapeRegExp = (text: string): string => text.replaceAll(/[$()*+.?[\\\]^{|}]/g, String.raw`\$&`);
 
-/** Whether `arg` is clearly a number: a literal, a `Number(...)`/`parseInt(...)`/`Math.x(...)` call, or a variable declared as one (or typed `number`). */
-function clearlyNumber(arg: string, source: string): boolean {
-  if (NUMBER_EXPRESSION.test(arg)) return true;
-  if (!/^[\w$]+$/.test(arg)) return false;
+/**
+ * Whether `arg` is clearly a number: a literal, a `Number(...)`/`parseInt(...)`/`Math.x(...)`/`.getTime()` call, a value the changed
+ * `line` guards with `typeof`, or a variable typed `number` or last assigned (declared or not) from such an expression.
+ */
+function clearlyNumber(arg: string, source: string, line: string): boolean {
+  if (isNumberExpression(arg)) return true;
   const name = escapeRegExp(arg);
+  if (new RegExp(String.raw`typeof\s+${name}\s*[!=]==?\s*["']number["']`).test(line)) return true;
+  if (!/^[\w$]+$/.test(arg)) return false;
   if (new RegExp(String.raw`\b${name}\s*\??:\s*number\b`).test(source)) return true;
-  for (const declaration of source.matchAll(new RegExp(String.raw`\b(?:const|let|var)\s+${name}\s*(?::\s*number\s*)?=\s*([^;\n]+)`, "g"))) {
-    if (NUMBER_EXPRESSION.test(squash(declaration[1]!))) return true;
-  }
-  return false;
+  const assignments = [...source.matchAll(new RegExp(String.raw`(?<![\w$.])${name}\s*(?::\s*number\s*)?=(?![=>])\s*([^;\n]+)`, "g"))];
+  const last = assignments.at(-1);
+  return last !== undefined && isNumberExpression(squash(last[1]!));
 }
 
 /** Why the change only silences a rule, one entry per problem, each telling the Fixer what to do instead. Empty when it does not. */
@@ -122,12 +152,14 @@ export function silencingProblems(before: string, after: string, path: string): 
   }
 
   const wasGlobal = new Set(removed.flatMap((line) => callsIn(line, "global").map((c) => `${c.fn}(${c.arg})`)));
-  for (const call of added.flatMap((line) => callsIn(line, "number"))) {
-    if (wrappedInNumber(call.arg) || !wasGlobal.has(`${call.fn}(${call.arg})`) || clearlyNumber(call.arg, after)) continue;
-    problems.push(
-      `${path}: ${call.fn}(${call.arg}) became Number.${call.fn}(${call.arg}), but ${call.arg} is not clearly a number, so the result changes for strings and BigNumbers. ` +
-        `Write Number.${call.fn}(Number(${call.arg})) to keep the old behaviour, or answer could_not_fix.`,
-    );
+  for (const line of added) {
+    for (const call of callsIn(line, "number")) {
+      if (wrappedInNumber(call.arg) || !wasGlobal.has(`${call.fn}(${call.arg})`) || clearlyNumber(call.arg, after, line)) continue;
+      problems.push(
+        `${path}: ${call.fn}(${call.arg}) became Number.${call.fn}(${call.arg}), but ${call.arg} is not clearly a number, so the result changes for strings and BigNumbers. ` +
+          `Write Number.${call.fn}(Number(${call.arg})) to keep the old behaviour, or answer could_not_fix.`,
+      );
+    }
   }
   return problems;
 }

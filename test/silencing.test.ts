@@ -83,6 +83,50 @@ describe("isNaN and isFinite turned into the Number methods (mathjs #4 and #5)",
     }
   });
 
+  it("accepts it when the changed line guards the argument with typeof", () => {
+    const cases = [
+      ["return typeof p === 'number' && !isNaN(p);\n"],
+      ['if (typeof x !== "number" || !isFinite(x)) throw new Error("bad");\n'],
+    ] as const;
+    for (const [before] of cases) {
+      const after = before.replace(/isNaN\(/, "Number.isNaN(").replace(/isFinite\(/, "Number.isFinite(");
+      expect(silencingProblems(before, after, PATH), before).toEqual([]);
+    }
+    // a typeof on another line, or on another variable, does not vouch for it
+    expect(silencingProblems("if (typeof q === 'number') {}\nreturn isNaN(p);\n", "if (typeof q === 'number') {}\nreturn Number.isNaN(p);\n", PATH)).toHaveLength(1);
+    expect(silencingProblems("return typeof q === 'number' && isNaN(p);\n", "return typeof q === 'number' && Number.isNaN(p);\n", PATH)).toHaveLength(1);
+  });
+
+  it("accepts it when the variable was last assigned from a number-returning call, declared or not", () => {
+    const cases = [
+      "a = Number.parseFloat(a);\nreturn isNaN(a);\n",
+      "a = Number(a);\nreturn isNaN(a);\n",
+      "a = Number.parseInt(a, 10);\nreturn isFinite(a);\n",
+      "a = parseFloat(a);\nreturn isNaN(a);\n",
+      "a = parseInt(a, 10);\nreturn isNaN(a);\n",
+      "a = Math.max(a, 0);\nreturn isFinite(a);\n",
+      "let a = read();\na = Math.round(a);\nreturn isNaN(a);\n",
+    ];
+    for (const before of cases) {
+      const after = before.replace(/isNaN\(/, "Number.isNaN(").replace(/isFinite\(/, "Number.isFinite(");
+      expect(silencingProblems(before, after, PATH), before).toEqual([]);
+    }
+    // only the last assignment counts
+    expect(silencingProblems("a = Number(a);\na = read();\nreturn isNaN(a);\n", "a = Number(a);\na = read();\nreturn Number.isNaN(a);\n", PATH)).toHaveLength(1);
+  });
+
+  it("accepts a .getTime() call", () => {
+    for (const arg of ["date.getTime()", "new Date(text).getTime()"]) {
+      expect(silencingProblems(`return isNaN(${arg});\n`, `return Number.isNaN(${arg});\n`, PATH), arg).toEqual([]);
+    }
+    expect(silencingProblems("return isNaN(a + b.getTime());\n", "return Number.isNaN(a + b.getTime());\n", PATH)).toHaveLength(1);
+  });
+
+  it("still rejects an argument from evaluate(scope) (mathjs #4)", () => {
+    const before = "const condition1 = evaluate(scope);\nreturn isNaN(condition1);\n";
+    expect(silencingProblems(before, before.replace("isNaN", "Number.isNaN"), PATH)).toEqual([expect.stringContaining("isNaN(condition1) became Number.isNaN(condition1)")]);
+  });
+
   it("rejects a variable whose type is unknown, and a call it cannot vouch for", () => {
     expect(silencingProblems("const v = read();\nreturn isNaN(v);\n", "const v = read();\nreturn Number.isNaN(v);\n", PATH)).toHaveLength(1);
     expect(silencingProblems("return isNaN(parse(a, b));\n", "return Number.isNaN(parse(a, b));\n", PATH)).toHaveLength(1);
