@@ -6,7 +6,7 @@ import type { LogFormat } from "../log/formats.js";
 import type { RunLogger } from "../log/run-logger.js";
 import type { FetchLike } from "../sonar/client.js";
 import { Playbook, type PlaybookSnapshot } from "../playbook/playbook.js";
-import { compare, loadPrevious, snapshotOf, snapshotPath, type Comparison } from "./compare.js";
+import { compare, loadPrevious, loadSnapshot, snapshotOf, snapshotPath, type Comparison } from "./compare.js";
 import { computeReport, type ReportData } from "./compute.js";
 import { buildMessage, postToDiscord, redact } from "./discord.js";
 import { loadGroups, loadNight } from "./load.js";
@@ -28,7 +28,7 @@ export type ReporterOptions = {
   secrets?: readonly (string | undefined)[];
   /** False for `--no-discord`. */
   discord?: boolean;
-  /** The playbook file, for the "Tonight vs last night" block. Without it the block compares counts only. */
+  /** The playbook file, for the "Tonight vs last night" block. Without it a rebuild reuses the playbook in that night's own snapshot, else the block compares counts only. */
   playbookPath?: string | undefined;
   /** True when the shift is alive (see `shiftIsRunning`): a log that ends without a shift_end is then an interim report, not a crash. */
   running?: boolean;
@@ -44,8 +44,12 @@ export type ReportResult = { markdown: string; html: string; data: ReportData; d
 
 const EMPTY_PLAYBOOK: PlaybookSnapshot = { rules: [], files: [] };
 
-async function playbookSnapshot(path: string | undefined): Promise<PlaybookSnapshot> {
-  if (path === undefined) return EMPTY_PLAYBOOK;
+/**
+ * The playbook the snapshot carries. A given path is the live playbook (the shift). Without one, a valid snapshot of the
+ * same night holds the playbook as that night left it (a rebuilt report); else the comparison has no playbook.
+ */
+async function playbookSnapshot(path: string | undefined, runsDir: string, date: string): Promise<PlaybookSnapshot> {
+  if (path === undefined) return loadSnapshot(runsDir, date)?.playbook ?? EMPTY_PLAYBOOK;
   try {
     return (await Playbook.open(path)).snapshot();
   } catch {
@@ -92,7 +96,7 @@ export async function writeReport(options: ReporterOptions): Promise<ReportResul
   const logFormats = options.logFormats ?? [];
   const exported = logFormats.length === 0 ? undefined : exportLogs({ runsDir: options.runsDir, date: options.date, formats: logFormats, secrets: [options.webhookUrl, ...(options.secrets ?? [])] });
   const data = computeReport({ date: options.date, records, ledger: loadGroups(options.stateDir), unreadable, running: options.running === true, zone: zoneOf(options.timeZone), ...(exported ? { exports: exported.files } : {}) });
-  const snapshot = snapshotOf(data, await playbookSnapshot(options.playbookPath));
+  const snapshot = snapshotOf(data, await playbookSnapshot(options.playbookPath, options.runsDir, options.date));
   const comparison = compare(snapshot, loadPrevious(options.runsDir, options.date));
   const secrets = [options.webhookUrl, ...(options.secrets ?? [])];
   const message = redact(buildMessage(data, reportLink(options)), secrets);

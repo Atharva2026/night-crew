@@ -86,6 +86,48 @@ describe("the Reporter's Tonight vs last night block", () => {
     expect(second.html).not.toContain("first night");
   });
 
+  describe("rebuilding a past night without a playbook path", () => {
+    const base = (n: ReturnType<typeof writeNight>) => ({ date: DATE, runsDir: n.runsDir, stateDir: n.stateDir, webhookUrl: undefined, discord: false });
+    const playbookOf = (n: ReturnType<typeof writeNight>, name: string) => playbookWith(join(n.dir, name), [finalGroup("a", "pr_open"), finalGroup("b", "rejected", "tests failed", "src/hot.ts")]);
+
+    it("keeps the playbook rows and leaves the snapshot's playbook as that night left it", async () => {
+      const n = writeNight(cleanNight());
+      const playbookPath = join(n.dir, "playbook.memory.json");
+      await playbookOf(n, "playbook.memory.json");
+      await writeReport({ ...base(n), playbookPath });
+      const saved = readFileSync(snapshotPath(n.runsDir, DATE), "utf8");
+      expect(JSON.parse(saved).playbook.rules).toHaveLength(1);
+
+      // today's playbook has moved on; a rebuild must not use it
+      await (await Playbook.open(playbookPath)).sync([finalGroup("c", "pr_open"), finalGroup("d", "pr_open")]);
+      const rebuilt = await writeReport(base(n));
+      expect(rebuilt.comparison.rules).toEqual([{ label: "typescript:S7773", tonight: "1/2 fixed (50%)", last: "n/a" }]);
+      expect(readFileSync(snapshotPath(n.runsDir, DATE), "utf8")).toBe(saved);
+    });
+
+    it("still works with no snapshot for that date, or one that is broken", async () => {
+      const n = writeNight(cleanNight());
+      expect((await writeReport(base(n))).comparison.rules).toEqual([]);
+      for (const bad of ["{ torn", JSON.stringify({ date: DATE }), "null"]) {
+        writeFileSync(snapshotPath(n.runsDir, DATE), bad);
+        const report = await writeReport(base(n));
+        expect(report.comparison.rules).toEqual([]);
+        expect(JSON.parse(readFileSync(snapshotPath(n.runsDir, DATE), "utf8")).playbook).toEqual({ rules: [], files: [] });
+      }
+    });
+
+    it("lets a given playbook path win over the snapshot", async () => {
+      const n = writeNight(cleanNight());
+      const playbookPath = join(n.dir, "playbook.memory.json");
+      await playbookOf(n, "playbook.memory.json");
+      await writeReport({ ...base(n), playbookPath });
+      await (await Playbook.open(playbookPath)).sync([finalGroup("c", "pr_open"), finalGroup("d", "pr_open")]);
+      const live = await writeReport({ ...base(n), playbookPath });
+      expect(live.comparison.rules).toEqual([{ label: "typescript:S7773", tonight: "3/4 fixed (75%)", last: "n/a" }]);
+      expect(JSON.parse(readFileSync(snapshotPath(n.runsDir, DATE), "utf8")).playbook.rules[0].attempts).toBe(4);
+    });
+  });
+
   it("goes on without a playbook file, an unreadable one, or a torn snapshot", async () => {
     const n = writeNight(cleanNight());
     expect((await writeReport({ date: DATE, runsDir: n.runsDir, stateDir: n.stateDir, webhookUrl: undefined, discord: false })).comparison.rules).toEqual([]);
