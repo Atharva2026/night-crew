@@ -3,10 +3,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { ScoutIssue } from "../src/agents/scout.js";
-import { createTriageTool, groupKey, rejectionReason, triage, type TriageToolOutput } from "../src/agents/triage.js";
+import { SIGNATURES_UNVERIFIABLE, createTriageTool, groupKey, rejectionReason, triage, type TriageToolOutput } from "../src/agents/triage.js";
 import { parseRules } from "../src/config/rules.js";
 import { FileGroupLedger } from "../src/state/ledger.js";
 import { readFileSync } from "node:fs";
+import { RunLogger } from "../src/log/run-logger.js";
+import { checkDiff } from "../src/verify/diff-check.js";
+import { logSkipped } from "../src/workflow/night-shift.js";
 
 const rules = parseRules(readFileSync(join(import.meta.dirname, "..", "rules.json"), "utf8"));
 let n = 0;
@@ -144,5 +147,45 @@ describe("triage tool", () => {
     const third = await call(t, issues);
     expect(third.groups).toHaveLength(1);
     expect(third.rejected.map((r) => r.reason)).toContain("group already handled");
+  });
+});
+
+describe("triage and files whose signatures cannot be checked", () => {
+  const FILES = ["demo/index.html", "src/page.html", "README.md", "src/style.css", "src/a.py", "src/App.vue", "src/a.ts", "src/b.tsx", "src/c.js", "src/d.jsx", "lib/e.mjs", "lib/f.cjs", "src/g.mts", "src/h.cts"];
+  const me = { name: "Ada", email: "ada@example.com" };
+
+  it("skips an HTML issue with a clear reason and queues the rest", () => {
+    const html = iss({ file: "demo/index.html", rule: "javascript:S1751" });
+    const { groups, rejected } = triage([html, iss({ file: "src/a.ts" })], rules, opts);
+    expect(groups.map((g) => g.files)).toEqual([["src/a.ts"]]);
+    expect(rejected).toEqual([{ issueKeys: [html.key], reason: SIGNATURES_UNVERIFIABLE, file: "demo/index.html" }]);
+    expect(SIGNATURES_UNVERIFIABLE).toMatch(/not a TypeScript or JavaScript file/);
+  });
+
+  it.each(FILES)("agrees with the diff check about %s", async (file) => {
+    const skipped = rejectionReason(iss({ file }), rules) === SIGNATURES_UNVERIFIABLE;
+    const problems = await checkDiff({
+      record: { files: [file] },
+      rules,
+      numstat: [{ path: file, added: 1, deleted: 1, binary: false }],
+      commit: { count: 1, message: "fix(sonar): resolve S7773\n", author: me, committer: me },
+      identity: me,
+      readFile: async () => "export const a = 1;\n",
+    });
+    expect(problems.some((p) => p.includes("so its signatures cannot be checked"))).toBe(skipped);
+  });
+
+  it("logs the skip as skipped, with the reason and the file, and never queues it", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "nc-tri-html-"));
+    const ledger = new FileGroupLedger(join(dir, "g.json"));
+    const html = iss({ file: "demo/index.html" });
+    const out = await Promise.resolve(createTriageTool(rules, ledger).execute({ target: "a/b", projectKey: "proj", issues: [html] as never }, {} as never)) as unknown as TriageToolOutput;
+    expect(out.enqueued).toBe(0);
+    expect(ledger.list()).toEqual([]);
+    const logger = new RunLogger(join(dir, "runs"), () => new Date("2026-12-23T02:00:00Z"));
+    logSkipped(logger, "a/b", out.rejected);
+    const line = readFileSync(join(dir, "runs", "2026-12-23.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l) as Record<string, unknown>)[0]!;
+    expect(line).toMatchObject({ step: "triage_skipped", outcome: "skipped", issueKeys: [html.key] });
+    expect(String(line.detail)).toBe(`1 issue(s): ${SIGNATURES_UNVERIFIABLE}; files: demo/index.html`);
   });
 });
