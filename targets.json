@@ -3,23 +3,23 @@
   "targets": [
     {
       "priority": 1,
-      "repo": "Atharva2026/mathjs",
-      "upstream": "josdejong/mathjs",
-      "sonarProjectKey": "Atharva2026_mathjs",
-      "branch": "develop",
+      "repo": "Atharva2026/cytoscape.js",
+      "upstream": "cytoscape/cytoscape.js",
+      "sonarProjectKey": "Atharva2026_cytoscape.js",
+      "branch": "unstable",
       "install": "npm ci",
-      "test": "npm run test:src",
+      "test": "npm run test:js",
       "lint": "npm run lint"
     },
     {
       "priority": 2,
-      "repo": "Atharva2026/tabulator",
-      "upstream": "tabulator-tables/tabulator",
-      "sonarProjectKey": "Atharva2026_tabulator",
+      "repo": "Atharva2026/formulajs",
+      "upstream": "formulajs/formulajs",
+      "sonarProjectKey": "Atharva2026_formulajs",
       "branch": "master",
       "install": "npm ci",
-      "test": "npm run test:unit",
-      "lint": "npx eslint src"
+      "test": "npm test",
+      "lint": "npm run lint"
     },
     {
       "priority": 3,
@@ -33,6 +33,26 @@
     },
     {
       "priority": 4,
+      "repo": "Atharva2026/mathjs",
+      "upstream": "josdejong/mathjs",
+      "sonarProjectKey": "Atharva2026_mathjs",
+      "branch": "develop",
+      "install": "npm ci",
+      "test": "npm run test:src",
+      "lint": "npm run lint"
+    },
+    {
+      "priority": 5,
+      "repo": "Atharva2026/tabulator",
+      "upstream": "tabulator-tables/tabulator",
+      "sonarProjectKey": "Atharva2026_tabulator",
+      "branch": "master",
+      "install": "npm ci",
+      "test": "npm run test:unit",
+      "lint": "npx eslint src"
+    },
+    {
+      "priority": 6,
       "repo": "Atharva2026/fabric.js",
       "upstream": "fabricjs/fabric.js",
       "sonarProjectKey": "Atharva2026_fabric.js",
@@ -42,7 +62,7 @@
       "lint": "pnpm run lint"
     },
     {
-      "priority": 5,
+      "priority": 7,
       "repo": "Atharva2026/transform",
       "upstream": "diplodoc-platform/transform",
       "sonarProjectKey": "Atharva2026_transform",
