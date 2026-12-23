@@ -229,6 +229,20 @@ After the second run the local fork holds exactly 6 `night-crew/...` branches, 6
   - All-night run and playbook: `SONAR_POLL_MINUTES` (30), `SHIFT_RETRY_MINUTES` (5), `FALLBACK_PREFLIGHT_TIMEOUT_SECONDS` (600), `PLAYBOOK_FILE` (default under `OMEGA_HOME`).
   - Worker: `WORKERS_FILE` (default `workers.json`, optional), `WORKER_TIMEOUT_MINUTES` (15), `WORKER_BACKOFF_MINUTES` (`1,5,15,30`), `FALLBACK_AFTER_FAILURES` (2), `FALLBACK_PROBE_MINUTES` (30). `OLLAMA_BASE_URL` defaults to `http://127.0.0.1:11434`.
 
+  - Log files and report time: `LOG_FORMAT` (default `text,jsonl`; also `--log-format` on `shift`, `fix-one` and `report`) and `REPORT_TIME_ZONE` (IANA name, default the machine's zone). See "Log formats and the report's time zone".
+
+### Log formats and the report's time zone
+
+`LOG_FORMAT` (or `--log-format`) takes one or more of `text`, `jsonl`, `json`, `csv`, `parquet`, comma separated; an unknown name fails at start and lists the valid ones. When the night ends, on every exit path that writes the report (normal end, error, stop, SIGINT/SIGTERM, `night-crew report`), the final log is written as `runs/<date>.<ext>`: `.log` (text), `.jsonl`, `.json` (one array), `.csv`, `.parquet`. `runs/<date>.jsonl` is always kept as the working log (resume, the guard and the report read it line by line) and is never rewritten by an export. An export failure is logged (`reporter` / `log_export`, outcome `error`), listed in the report ("Log export failed", "Log files") and never fails the night.
+
+All formats hold the same records and fields in the same order (`time, agent, target, issueKeys, step, outcome, durationMs, cost, detail, worker, model, tokensIn, tokensOut, openIssues`) with the report's redaction of secrets (SonarQube token, Discord webhook). Times in the files are UTC. CSV follows RFC 4180 (CRLF, quoted fields, `issueKeys` as JSON text) and prefixes a cell that a spreadsheet would run as a formula (`= + - @`, tab, CR) with `'`. Parquet columns: `time` TIMESTAMP_MILLIS (UTC), `agent target step outcome` string, `issueKeys` string holding a JSON list (`["A","B"]`), `durationMs` INT64, `cost` DOUBLE, `detail worker model` string (null when absent), `tokensIn tokensOut openIssues` INT64 (null when absent). The Parquet writer is [`hyparquet-writer`](https://github.com/hyparam/hyparquet-writer) 0.18.12 (MIT, pure JavaScript, no native build), pinned; tests read the files back with `@dsnp/parquetjs` (and `hyparquet`).
+
+`npm run logs -- --date YYYY-MM-DD --format parquet[,csv...] [--out dir]` converts any past night (default output: the runs directory) and never changes its log.
+
+The HTML report's "Actual logs" has a format chooser with a Download button: Text, JSON, JSONL and CSV are made in the browser from the page's own records ("all" or "filtered" by the current filters); Parquet links to `runs/<date>.parquet` when the export made it, else the page shows the command above. No external assets, same Content-Security-Policy, works from `file://`.
+
+`REPORT_TIME_ZONE` makes the HTML and Markdown reports show every time in one named zone, said at the top and beside the timeline ("Times are IST (UTC+5:30)", with the clock change named when a daylight-saving change falls in the night). The date shows when it changes at midnight and the HTML gives the UTC time on hover. An invalid name fails at start. The log files and exports stay in UTC.
+
 ## CI
 
 `.github/workflows/ci.yml` (Node 24) runs lint, build and tests with coverage, then the SonarQube Cloud scan (`SonarSource/sonarqube-scan-action`, `SONAR_TOKEN` secret). `sonar-project.properties` sets organization `atharva2026` and project key `Atharva2026_night-crew`. The quality gate is "Sonar way": A ratings, 80% coverage on new code, at most 3% duplication, 100% hotspots reviewed.
