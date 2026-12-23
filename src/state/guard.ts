@@ -229,7 +229,7 @@ export class ShiftGuard implements StopCheck {
    */
   private countFailure(record: LogRecord): boolean {
     const keys = record.issueKeys ?? [];
-    const group = keys.length === 0 ? undefined : `${record.target}|${[...keys].sort().join(",")}`;
+    const group = keys.length === 0 ? undefined : `${record.target}|${[...keys].sort((a, b) => a.localeCompare(b)).join(",")}`;
     const counted = (this.doc.streakGroups ??= []);
     if (group !== undefined) {
       if (counted.includes(group)) return false;
