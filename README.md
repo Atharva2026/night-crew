@@ -33,13 +33,10 @@ The demo runs the real pipeline on a small bundled repo with recorded issues and
 
 ## How Tirion, SonarQube and Omega work together
 
-```
-SonarQube issues -> Scout -> Triage -> Fixer -> Verifier -> Pull request -> Morning report
-                                         |         |
-                                       Tirion    your tests, lint and the SonarQube gate
-                                         ^         |
-                                         +---------+  a failed check goes back with the exact reason (2 retries)
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/how-it-works-dark.svg">
+  <img src="docs/images/how-it-works-light.svg" alt="Scout reads the open SonarQube issues, Triage keeps the safe ones, Tirion writes each fix, and the Verifier runs your tests, lint and the SonarQube gate. A failed check goes back to Tirion with the exact reason. Omega runs every step." width="100%">
+</picture>
 
 - **Tirion writes every fix.** The crew never edits code itself. Tirion also wrote most of this project.
 - **SonarQube decides.** It supplies the work and then judges it: the original issue must be gone, the gate must pass and no new issue may appear.
@@ -59,18 +56,18 @@ There is no model API key. Every phase 0 step is deterministic code. A step that
 
 ## Architecture
 
-```
-targets.json (priority order) --> shift loop (src/shift.ts)
-                                     |  per target, per pass
-                                     v
-  Omega workflow: input -> read_guidelines -> scout -> triage -> fix -> verify -> final
-                                     |
-          state/workflow-runs.json   |  FileWorkflowRunStore + thread checkpointer (one thread per date/target/pass)
-          state/tool-journal.json    |  durable tool journal: finished tool steps replay, not re-run
-          state/groups.json          |  group ledger: queued | fixing | verifying | pr_open | rejected | gave_up | skipped
-          state/health-<date>.json   |  consecutive failures per target
-          runs/<date>.log + .jsonl   |  one line per step: time, agent, target, issue keys, step, outcome, duration, cost (<date> is the night's date, whatever the clock says)
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/architecture-dark.svg">
+  <img src="docs/images/architecture-light.svg" alt="The shift loop (src/shift.ts) takes one target at a time and runs an Omega workflow: guidelines, scout, triage, fix, verify, final. Tirion works in a sandbox, PRs go to the GitHub fork, and every step is saved to disk." width="100%">
+</picture>
+
+| File | What it keeps |
+| --- | --- |
+| `state/workflow-runs.json` | Omega's workflow runs and checkpoints, one thread per date, target and pass |
+| `state/tool-journal.json` | Finished tool steps, which replay instead of running again |
+| `state/groups.json` | Every group's state: `queued`, `fixing`, `verifying`, `pr_open`, `rejected`, `gave_up` or `skipped` |
+| `state/health-<date>.json` | Failures in a row per target |
+| `runs/<date>.log`, `.jsonl` | One line per step: time, agent, target, issue keys, step, outcome, duration, cost. `<date>` is the night's date, whatever the clock says |
 
 - **Target rotation.** Targets run in priority order. The crew moves on when a target's safe queue is empty (or a pass makes no progress, which is always so for the stub). Two failures in a row mark a target unhealthy; it is skipped and retried once at the end of the shift.
 - **Crash safety.** A killed process restarts on the same thread, continues from its last saved round and replays finished tool steps from the journal. A test SIGKILLs a shift mid-run and checks that Scout is not called again.
