@@ -176,6 +176,30 @@ describe("Fixer: groups that do not become a commit", () => {
     expect(h.sleeps).toEqual([]);
   });
 
+  const MOCHA_ANSWER = [
+    "- **`npx mocha test/unit-tests/expression/transform`** exits 1 with `ENOTFOUND registry.npmjs.org`. `mocha` is not installed",
+    "(`node_modules/.bin/mocha` is absent), so `npx` tries to download it and this sandbox cannot reach the registry.",
+  ].join("\n");
+
+  it.each([
+    ["a short clean answer", done(MOCHA_ANSWER.slice(0, 120))],
+    ["a long clean answer", done(MOCHA_ANSWER)],
+    ["a failed run whose stdout and answer quote it", failed("", { stdout: MOCHA_ANSWER, answer: MOCHA_ANSWER })],
+  ])("does not take %s that only quotes ENOTFOUND from npx mocha for a lost model connection", async (_name, outcome) => {
+    const h = harness({ fallback: false, script: () => outcome });
+    expect(await h.fixer.run(FABRIC.repo)).toMatchObject({ gaveUp: 1 });
+    expect(h.rows().filter((r) => r.outcome === "waiting_for_model")).toHaveLength(0);
+    expect(h.runs).toHaveLength(3);
+    expect(h.sleeps).toEqual([]);
+  });
+
+  it("still treats ENOTFOUND in the worker's own stderr as a lost connection", async () => {
+    const h = harness({ fallback: false, script: (_c, n) => (n === 0 ? failed("getaddrinfo ENOTFOUND api.anthropic.com") : FIXED) });
+    await h.fixer.run(FABRIC.repo);
+    expect(h.rows().filter((r) => r.outcome === "waiting_for_model")).toHaveLength(1);
+    expect(h.group().state).toBe("verifying");
+  });
+
   it("keeps the raw error of the last failed run in the ledger", async () => {
     const h = harness({ script: () => failed("error: unknown flag --wat", { stdout: "usage: tirion ..." }) });
     await h.fixer.run(FABRIC.repo);
