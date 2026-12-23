@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/images/banner.png" alt="Night Crew. Pays down your tech debt while you sleep." width="100%">
+  <a href="https://youtu.be/fxy1_VnALho"><img src="docs/images/banner.png" alt="Night Crew. Pays down your tech debt while you sleep." width="100%"></a>
 </p>
 
 <p align="center">
@@ -8,6 +8,8 @@
   <a href="https://sonarcloud.io/project/overview?id=Atharva2026_night-crew"><img src="https://sonarcloud.io/api/project_badges/measure?project=Atharva2026_night-crew&metric=coverage" alt="Coverage"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license"></a>
 </p>
+
+<p align="center"><b><a href="https://youtu.be/fxy1_VnALho">▶ Watch the demo video (2:32)</a></b></p>
 
 Every team has a list of SonarQube issues nobody has time for. **Night Crew is a team of agents that works through it overnight.** [Tirion](https://github.com/tirioncode/tirion) writes each fix, [SonarQube Cloud](https://sonarcloud.io) judges it, and [Omega](https://github.com/future-agi/omega) makes sure a crash never loses the night. You wake up to tested pull requests and a report that starts with what went wrong.
 
