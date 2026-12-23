@@ -42,11 +42,11 @@ npm run demo      # RESUMED: finished work is never done again
 
 It opens with the bad news: what failed, what the crew gave up on, and why. Then it shows the whole night as a graph, like your git history. Every hand-over and every fix sent back is there, and a click on any step opens its exact logs.
 
-![The report's agent graph: one lane each for Scout, Triage, Fixer and Verifier, with lines for every hand-over and every fix sent back.](docs/images/report-graph.png)
+[![The report's agent graph: one lane each for Scout, Triage, Fixer and Verifier, with lines for every hand-over and every fix sent back.](docs/images/report-graph.png)](https://atharva2026.github.io/night-crew/runs/2026-12-23-report.html)
 
 Take the log into your own tools as **Text, JSON, JSONL, CSV or Parquet**.
 
-See a real one: [read it here](runs/2026-12-23-report.md), or download the [interactive version](runs/2026-12-23-report.html) and open it in a browser.
+**[Open the live interactive report](https://atharva2026.github.io/night-crew/runs/2026-12-23-report.html)** from our overnight run, or read the [plain version on GitHub](runs/2026-12-23-report.md).
 
 ## How it works
 
@@ -77,7 +77,7 @@ If a check fails, the exact reason goes back to Tirion. After two failed retries
 | Starts | several | **1** | **1** |
 | Pull requests that passed | 42 | **102** | **85** |
 | Bad fixes in our own review | not fully reviewed | 11 | **1** |
-| Evidence | [notes](docs/runs/2026-12-22-run1-notes.md) · [log](runs/2026-12-22.log) · [report](runs/2026-12-22-report.md) | [notes](docs/runs/2026-12-23-run2-notes.md) · [log](runs/2026-12-23.log) · [report](runs/2026-12-23-report.md) · [review](docs/runs/2026-12-23-pr-review.md) | [notes](docs/runs/2026-12-23-run3-notes.md) · [log](runs/2026-12-24.log) · [report](runs/2026-12-24-report.md) · [review](docs/runs/2026-12-23-run3-review.md) |
+| Evidence | [notes](docs/runs/2026-12-22-run1-notes.md) · [log](runs/2026-12-22.log) · [live report](https://atharva2026.github.io/night-crew/runs/2026-12-22-report.html) · [plain report](runs/2026-12-22-report.md) | [notes](docs/runs/2026-12-23-run2-notes.md) · [log](runs/2026-12-23.log) · [live report](https://atharva2026.github.io/night-crew/runs/2026-12-23-report.html) · [plain report](runs/2026-12-23-report.md) · [review](docs/runs/2026-12-23-pr-review.md) | [notes](docs/runs/2026-12-23-run3-notes.md) · [log](runs/2026-12-24.log) · [live report](https://atharva2026.github.io/night-crew/runs/2026-12-24-report.html) · [plain report](runs/2026-12-24-report.md) · [review](docs/runs/2026-12-23-run3-review.md) |
 
 After Run #2 we read all 102 pull requests and found 11 that passed every check but still should not be merged. Tirion turned that review into a new check. In Run #3 it sent fixes back 29 times, and our next review found 1 bad fix.
 
