@@ -138,3 +138,27 @@ describe("isNaN and isFinite turned into the Number methods (mathjs #4 and #5)",
     expect(silencingProblems("return obj.isNaN(v);\n", "return obj.isNaN(v) && Number.isNaN(Number(v));\n", PATH)).toEqual([]);
   });
 });
+
+describe("a call the formatter split over several lines (openlayers #65)", () => {
+  const before = "const rotation = isNaN(/** @type {number} */ (viewState.nextRotation))\n  ? viewState.rotation\n  : viewState.nextRotation;\n";
+  const split = (arg: string): string => `const rotation = Number.isNaN(\n  ${arg},\n)\n  ? viewState.rotation\n  : viewState.nextRotation;\n`;
+
+  it("rejects it, although a type comment claims a number", () => {
+    const problems = silencingProblems(before, split("/** @type {number} */ (viewState.nextRotation)"), PATH);
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toContain("Number(viewState.nextRotation)");
+  });
+
+  it("accepts it when the value is wrapped as Number(x)", () => {
+    expect(silencingProblems(before, split("Number(/** @type {number} */ (viewState.nextRotation))"), PATH)).toEqual([]);
+  });
+
+  it("finds a call that was split before the change, too", () => {
+    expect(silencingProblems("if (\n  isNaN(\n    a.b,\n  )\n) {}\n", "if (Number.isNaN(a.b)) {}\n", PATH)).toHaveLength(1);
+  });
+
+  it("ignores a call that is never closed, and an unclosed comment", () => {
+    expect(silencingProblems("x = isNaN(a.b\n", "x = Number.isNaN(a.b\n", PATH)).toEqual([]);
+    expect(silencingProblems("x = 1; /* isNaN(a.b)\n", "x = 1; /* Number.isNaN(a.b)\n", PATH)).toEqual([]);
+  });
+});

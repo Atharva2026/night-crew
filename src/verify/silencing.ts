@@ -7,14 +7,18 @@
 
 type Call = { fn: "isNaN" | "isFinite"; arg: string };
 
-/** `text` without string literals and `//` comments, so an operator inside them is not counted. */
+/** `text` without string literals and comments, so an operator inside them is not counted. */
 function codeOnly(text: string): string {
   let out = "";
   let i = 0;
   while (i < text.length) {
     const c = text[i]!;
     if (c === "/" && text[i + 1] === "/") break;
-    if (c === '"' || c === "'" || c === "`") {
+    if (c === "/" && text[i + 1] === "*") {
+      const end = text.indexOf("*/", i + 2);
+      if (end === -1) break;
+      i = end + 2;
+    } else if (c === '"' || c === "'" || c === "`") {
       const close = text.indexOf(c, i + 1);
       if (close === -1) break;
       out += `${c}${c}`;
@@ -56,36 +60,52 @@ function balanced(code: string, open: number): string | undefined {
 
 const squash = (text: string): string => text.replaceAll(/\s+/g, "");
 
-/** The `isNaN(...)` / `isFinite(...)` calls on a line: the global ones (nothing in front) or the `Number.` ones. */
-function callsIn(line: string, kind: "global" | "number"): Call[] {
-  const code = codeOnly(line);
+/** An argument without spaces, a trailing comma and parentheses around the whole of it, so two spellings of it compare equal. */
+function plainArg(text: string): string {
+  let arg = squash(text).replace(/,$/, "");
+  while (arg.startsWith("(") && balanced(arg, 0) === arg.slice(1, -1)) arg = arg.slice(1, -1);
+  return arg;
+}
+
+/** A changed line, and the same line with the ones below it, because a formatter may split a call over several lines. */
+type Line = { text: string; below: string };
+
+const MAX_CALL_LINES = 12;
+
+/** The `isNaN(...)` / `isFinite(...)` calls that start on a line: the global ones (nothing in front) or the `Number.` ones. */
+function callsIn(line: Line, kind: "global" | "number"): Call[] {
+  const start = codeOnly(line.text);
+  const code = start + line.below;
   const found: Call[] = [];
   for (const fn of ["isNaN", "isFinite"] as const) {
     const needle = `${fn}(`;
-    for (let at = code.indexOf(needle); at !== -1; at = code.indexOf(needle, at + 1)) {
+    for (let at = code.indexOf(needle); at !== -1 && at < start.length; at = code.indexOf(needle, at + 1)) {
       const isNumberMethod = code.slice(Math.max(0, at - 7), at) === "Number.";
       const global = code[at - 1] !== "." && !isWordChar(code[at - 1]);
       if (kind === "number" ? !isNumberMethod : !global) continue;
       const arg = balanced(code, at + fn.length);
-      if (arg !== undefined) found.push({ fn, arg: squash(arg) });
+      if (arg !== undefined) found.push({ fn, arg: plainArg(arg) });
     }
   }
   return found;
 }
 
 /** The lines only in `before` and the lines only in `after`, as multisets (a repeated line is matched once per copy). */
-function changedLines(before: string, after: string): { removed: string[]; added: string[] } {
+function changedLines(before: string, after: string): { removed: Line[]; added: Line[] } {
+  return { removed: linesOnlyIn(before, after), added: linesOnlyIn(after, before) };
+}
+
+function linesOnlyIn(source: string, other: string): Line[] {
   const left = new Map<string, number>();
-  for (const line of before.split("\n")) left.set(line, (left.get(line) ?? 0) + 1);
-  const added: string[] = [];
-  for (const line of after.split("\n")) {
-    const n = left.get(line) ?? 0;
-    if (n > 0) left.set(line, n - 1);
-    else added.push(line);
+  for (const line of other.split("\n")) left.set(line, (left.get(line) ?? 0) + 1);
+  const lines = source.split("\n");
+  const only: Line[] = [];
+  for (const [i, text] of lines.entries()) {
+    const n = left.get(text) ?? 0;
+    if (n > 0) left.set(text, n - 1);
+    else only.push({ text, below: lines.slice(i + 1, i + MAX_CALL_LINES).map(codeOnly).join("") });
   }
-  const removed: string[] = [];
-  for (const [line, n] of left) for (let i = 0; i < n; i++) removed.push(line);
-  return { removed, added };
+  return only;
 }
 
 /** True when one `Number(...)` call encloses the whole text. */
@@ -143,7 +163,7 @@ export function silencingProblems(before: string, after: string, path: string): 
   const { removed, added } = changedLines(before, after);
   const problems: string[] = [];
 
-  const loose = (lines: string[]): number => lines.reduce((sum, line) => sum + looseOperators(line), 0);
+  const loose = (lines: Line[]): number => lines.reduce((sum, line) => sum + looseOperators(line.text), 0);
   if (loose(added) > loose(removed)) {
     problems.push(
       `${path}: a strict comparison (=== or !==) was turned into a loose one (== or !=). That only silences the rule and makes the code worse. ` +
@@ -154,7 +174,7 @@ export function silencingProblems(before: string, after: string, path: string): 
   const wasGlobal = new Set(removed.flatMap((line) => callsIn(line, "global").map((c) => `${c.fn}(${c.arg})`)));
   for (const line of added) {
     for (const call of callsIn(line, "number")) {
-      if (wrappedInNumber(call.arg) || !wasGlobal.has(`${call.fn}(${call.arg})`) || clearlyNumber(call.arg, after, line)) continue;
+      if (wrappedInNumber(call.arg) || !wasGlobal.has(`${call.fn}(${call.arg})`) || clearlyNumber(call.arg, after, line.text)) continue;
       problems.push(
         `${path}: ${call.fn}(${call.arg}) became Number.${call.fn}(${call.arg}), but ${call.arg} is not clearly a number, so the result changes for strings and BigNumbers. ` +
           `Write Number.${call.fn}(Number(${call.arg})) to keep the old behaviour, or answer could_not_fix.`,
