@@ -24,7 +24,7 @@ export function defaultRoot(): string {
 
 /** Every path the demo reads or writes. All writes are under `dir` (`.demo/`). */
 export type DemoLayout = {
-  /** The repo root that holds `demo/`, `rules.json` and `package.json`. Read only. */
+  /** The repo root that holds `demo/` (with its own `rules.json`) and `package.json`. Read only. */
   root: string;
   /** The demo's work dir, `<cwd>/.demo`. The only place the demo writes. */
   dir: string;
@@ -57,7 +57,7 @@ export function demoLayout(options: { root?: string; cwd?: string } = {}): DemoL
     fixtureDir: join(root, "demo", "fixture-repo"),
     patchesDir: join(root, "demo", "patches"),
     issuesFile: join(root, "demo", "sonar-issues.json"),
-    rulesFile: join(root, "rules.json"),
+    rulesFile: join(root, "demo", "rules.json"),
     seedDir: join(dir, "seed"),
     forkDir: join(dir, "fork", `${DEMO_TARGET.repo}.git`),
     stateDir: join(dir, "state"),

@@ -8,10 +8,7 @@
     "typescript:S2310",
     "typescript:S1751",
     "javascript:S1751",
-    "typescript:S1848",
-    "javascript:S1848",
-    "typescript:S6671",
-    "javascript:S3403"
+    "typescript:S6671"
   ],
   "denyRules": ["S4036"],
   "denyPathPrefixes": [".github/", "scripts/"],
@@ -30,10 +27,7 @@
     "typescript:S7727": "Do not pass function references directly to iterator methods",
     "typescript:S1751": "Loops with at most one iteration should be refactored",
     "javascript:S1751": "Loops with at most one iteration should be refactored",
-    "typescript:S1848": "Objects should not be created to be dropped immediately without being used",
-    "javascript:S1848": "Objects should not be created to be dropped immediately without being used",
     "typescript:S2310": "Loop counters should not be assigned to from within the loop body",
-    "typescript:S2187": "Test files should contain at least one test case",
-    "javascript:S3403": "Strict equality operators should not be used with dissimilar types"
+    "typescript:S2187": "Test files should contain at least one test case"
   }
 }

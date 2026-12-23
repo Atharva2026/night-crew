@@ -28,6 +28,14 @@ describe("buildTask for a retry", () => {
     expect(prompt).toContain("Leave your edit uncommitted");
   });
 
+  it("tells the Fixer never to silence a rule without improving the code, and to answer could_not_fix instead", () => {
+    const prompt = buildTask(base);
+    expect(prompt).toContain("Never silence a rule without improving the code");
+    expect(prompt).toContain("no == for ===");
+    expect(prompt).toContain("answer could_not_fix instead");
+    expect(prompt.indexOf("Never silence")).toBeLessThan(prompt.indexOf("End your answer with exactly one line"));
+  });
+
   it("has no retry section on a first attempt", () => {
     expect(buildTask(base)).not.toContain("independent verifier");
   });
